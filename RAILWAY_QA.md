@@ -43,6 +43,7 @@ PANEL_USUARIOS=[{"usuario":"alpha","claveVariable":"PANEL_CLAVE_ALPHA","workspac
 PANEL_CLAVE_ALPHA=<12+ caracteres>
 PANEL_CLAVE_BETA=<12+ caracteres>
 PANEL_SESION_HORAS=24
+PANEL_ORIGEN=https://royal-cita-ia-qa-production.up.railway.app
 ```
 
 No poner en QA: `CRM_CLAVE`, `CRM_CLAVE_IMPACT`, `CRM_CLAVE_APC`, `CALENDARIO_URL`, `CALENDARIO_CLAVE` (sin calendario, las citas de QA no llegan a tu Google Calendar ni invitan a nadie). `OPENAI_API_KEY` es opcional (solo para transcribir audios).
@@ -65,7 +66,7 @@ Mientras Beta tenga el marcador, sus envíos van a Envíos fallidos con motivo `
 3. Servicio QA → **Settings → Source → Branch: `dev/aislamiento-multitenant`**. Nunca `main`.
 4. **Create → Volume**, conectarlo **solo** al servicio QA, mount path `/data`. No reutilizar el volumen de producción: ahí vive la sesión de WhatsApp de producción.
 5. Servicio QA → **Variables → Raw Editor**: pegar el bloque de arriba con los valores reales de QA.
-6. Servicio QA → **Settings → Networking → Generate Domain** (para el panel QA).
+6. Servicio QA → **Settings → Networking → Generate Domain** (para el panel QA). Si el dominio no es `royal-cita-ia-qa-production.up.railway.app`, poner el que salga en `PANEL_ORIGEN` (con `https://`). Es la lista permitida de la protección CSRF del panel; Railway también pone sola `RAILWAY_PUBLIC_DOMAIN`, que el panel acepta.
 7. **Deploy.** En **Deployments → View logs** debe aparecer:
    `Entorno: qa · ruteo estricto · Ajustes: ajustes.qa.json · multi-tenant · workspaces: qa-alpha, qa-beta · por defecto: qa-alpha`
    Si aparece `⛔ No arranco`, la línea anterior dice qué variable corregir.
