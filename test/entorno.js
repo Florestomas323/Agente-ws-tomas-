@@ -4,8 +4,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-export const CLAVE_ALPHA = 'rsw_qaalpha_ficticia_0000000000000000000001'
-export const CLAVE_BETA = 'rsw_qabeta_ficticia_00000000000000000000002'
+// Mismo formato que Royal Sales IA exige (rsw_ + 40 hex), pero ficticias: no existen en ningún workspace
+export const CLAVE_ALPHA = 'rsw_' + 'a'.repeat(39) + '1'
+export const CLAVE_BETA = 'rsw_' + 'b'.repeat(39) + '2'
 
 /** Prepara variables antes de importar los módulos (config.js lee el entorno al cargarse) */
 export function preparar ({ ajustes = 'test/fixtures/ajustes.multi.json', env = {} } = {}) {

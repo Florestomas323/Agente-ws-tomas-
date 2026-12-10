@@ -188,3 +188,17 @@ test('S14: un id "__proto__" no contamina el almacén', () => {
   assert.throws(() => almacen.crearOActualizarChat('__proto__', { estado: 'x' }))
   assert.equal({}.estado, undefined)
 })
+
+test('S15: si Royal Sales IA ignora un evento porque la cita está cancelada, avisa a Tomás y no reintenta', async () => {
+  reiniciar()
+  const llamadas = fetchFalso(() => ({ status: 200, body: { success: true, prospectId: 'L1', stageMoved: false, ignored: 'appointment_cancelled' } }))
+  const avisos = []
+  chatQA(ALPHA, 'qa-alpha', { zona: 'qa-alpha-tx', crm: { workspaceId: 'qa-alpha', id: 'L1' } })
+  crm.sincronizarEstado(ALPHA, 'appointment_confirmed', { appointment: { ref: 'c1', scheduledAt: '2026-12-20T18:00:00.000Z', durationMinutes: 40, mode: 'video' } })
+  await crm.procesarColaCrm(async (t) => { avisos.push(t) })
+  assert.equal(llamadas.length, 1)
+  assert.equal(almacen.colaCrm().length, 0)
+  assert.equal(almacen.listarFallidos().length, 0)
+  assert.equal(avisos.length, 1)
+  assert.match(avisos[0], /CANCELADA/)
+})
