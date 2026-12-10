@@ -160,3 +160,79 @@ test('P11: cabeceras de seguridad y "__proto__" como id', async () => {
   assert.equal((await post('/api/accion', cookie, { accion: 'ignorar', id: '__proto__' })).status, 404)
   assert.equal({}.estado, undefined)
 })
+
+// ---- Origen del panel detrás del proxy de Railway (fallo "Origen no permitido" del 2026-12-10) ----
+// Causa real: el panel mandaba Referrer-Policy: no-referrer y, con esa política, los navegadores
+// (Safari incluido) envían Origin: null en los POST; mismoOrigen lo rechazaba siempre.
+const PUBLICO = 'royal-cita-ia-qa-production.up.railway.app'
+const httpMod = await import('node:http')
+/** POST /entrar con cabeceras exactas (Host incluido), como llega desde el proxy de Railway */
+function entrarDetrasDeProxy (headers, clave = 'clave-dueno-qa-ficticia-123') {
+  const body = new URLSearchParams({ usuario: '', clave }).toString()
+  return new Promise((resolve, reject) => {
+    const r = httpMod.request({
+      host: '127.0.0.1', port: servidor.address().port, path: '/entrar', method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body), 'X-Forwarded-For': '10.7.7.' + crypto.randomInt(1, 250), ...headers }
+    }, (res) => { let d = ''; res.on('data', c => { d += c }); res.on('end', () => resolve({ status: res.statusCode, html: d, cookie: (res.headers['set-cookie'] || []).find(c => c.startsWith('rc_sesion=')) || '' })) })
+    r.on('error', reject)
+    r.end(body)
+  })
+}
+
+test('P12: el login desde el dominio público de Railway (TLS en el proxy) pasa la comprobación de origen', async () => {
+  // a) Railway conserva el Host público
+  let r = await entrarDetrasDeProxy({ Host: PUBLICO, Origin: 'https://' + PUBLICO, 'X-Forwarded-Proto': 'https' })
+  assert.equal(r.status, 303, r.html)
+  assert.ok(r.cookie, 'entra y recibe sesión')
+  // b) Host interno, dominio público en X-Forwarded-Host
+  r = await entrarDetrasDeProxy({ Host: '10.0.0.5:8080', 'X-Forwarded-Host': PUBLICO, Origin: 'https://' + PUBLICO, 'X-Forwarded-Proto': 'https' })
+  assert.equal(r.status, 303, r.html)
+  // c) Host interno y sin X-Forwarded-Host: vale RAILWAY_PUBLIC_DOMAIN (la pone Railway) o PANEL_ORIGEN
+  for (const [k, v] of [['RAILWAY_PUBLIC_DOMAIN', PUBLICO], ['PANEL_ORIGEN', 'https://' + PUBLICO]]) {
+    process.env[k] = v
+    try {
+      r = await entrarDetrasDeProxy({ Host: '10.0.0.5:8080', Origin: 'https://' + PUBLICO, 'X-Forwarded-Proto': 'https' })
+      assert.equal(r.status, 303, `${k}: ${r.html}`)
+    } finally { delete process.env[k] }
+  }
+})
+
+test('P13: causa real — Origin: null en el POST del mismo sitio ya no bloquea el login', async () => {
+  // la página de entrada ya no pide no-referrer, así que Safari manda el Origin real
+  const pagina = await fetchReal(base + '/')
+  assert.equal(pagina.headers.get('referrer-policy'), 'same-origin')
+  // y si algún navegador igual manda Origin: null, se acepta solo con Sec-Fetch-Site: same-origin
+  const r = await entrarDetrasDeProxy({ Host: PUBLICO, Origin: 'null', 'Sec-Fetch-Site': 'same-origin', 'X-Forwarded-Proto': 'https' })
+  assert.equal(r.status, 303, r.html)
+})
+
+test('P14: CSRF intacto — otros orígenes siguen rechazados (403 "Origen no permitido")', async () => {
+  process.env.RAILWAY_PUBLIC_DOMAIN = PUBLICO
+  try {
+    const casos = [
+      { Host: PUBLICO, Origin: 'https://sitio-malo.example', 'X-Forwarded-Proto': 'https' },
+      { Host: PUBLICO, Origin: 'https://' + PUBLICO + '.sitio-malo.example', 'X-Forwarded-Proto': 'https' },
+      { Host: PUBLICO, Origin: 'http://' + PUBLICO, 'X-Forwarded-Proto': 'https' }, // esquema distinto al del proxy
+      { Host: PUBLICO, Origin: 'null', 'X-Forwarded-Proto': 'https' }, // null sin Sec-Fetch-Site
+      { Host: PUBLICO, Origin: 'null', 'Sec-Fetch-Site': 'cross-site', 'X-Forwarded-Proto': 'https' }, // iframe ajeno
+      { Host: PUBLICO, Origin: 'no-es-una-url', 'X-Forwarded-Proto': 'https' }
+    ]
+    for (const h of casos) {
+      const r = await entrarDetrasDeProxy(h)
+      assert.equal(r.status, 403, JSON.stringify(h))
+      assert.match(r.html, /Origen no permitido/)
+      assert.equal(r.cookie, '')
+    }
+  } finally { delete process.env.RAILWAY_PUBLIC_DOMAIN }
+})
+
+test('P15: la API del panel acepta el dominio público y sigue rechazando otros orígenes', async () => {
+  const { cookie } = await entrar('', 'clave-dueno-qa-ficticia-123')
+  const api = (origin) => new Promise((resolve) => {
+    const body = JSON.stringify({ accion: 'bot_on' })
+    const r = httpMod.request({ host: '127.0.0.1', port: servidor.address().port, path: '/api/accion', method: 'POST', headers: { cookie, Host: '10.0.0.5:8080', 'X-Forwarded-Host': PUBLICO, 'X-Forwarded-Proto': 'https', Origin: origin, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)) })
+    r.end(body)
+  })
+  assert.equal(await api('https://' + PUBLICO), 200)
+  assert.equal(await api('https://sitio-malo.example'), 403)
+})
