@@ -176,3 +176,26 @@ Baileys no es la API oficial; WhatsApp puede bloquear números que usan automati
 | `app.html` | La app (pantallas Hoy, Chats, Citas, Ajustes) |
 | `icono.js` | Ícono de la app |
 | `Code.gs` | Se pega en Google Apps Script, **no** hace falta subirlo a GitHub |
+
+## Aislamiento por empresa (workspace) — rama `dev/aislamiento-multitenant`
+
+> Estado: **solo QA** con Royal QA Alpha y Royal QA Beta. Veredicto comercial: NO-GO hasta pasar la matriz de pruebas en Railway QA.
+
+- Cada chat queda atado a **un workspace** al nacer (`workspaceId`), y ese dato **no cambia nunca**: ni la ciudad del cliente, ni lo que escribe, ni la IA lo mueven. Si vive en territorio de otra empresa, Sofía ofrece Meet y te avisa para que decidas a mano.
+- De dónde sale el workspace: `anunciosPorWorkspace` (id del anuncio) → `palabrasAnuncio` de una zona, **solo en el texto del anuncio** → `workspacePorDefecto`.
+- **Sin clave general**: con zonas o varios workspaces, `CRM_CLAVE` se ignora. Si falta la clave de un workspace, el envío va a **Envíos fallidos** (Ajustes de la app) y te llega un aviso.
+- Cada envío lleva `Idempotency-Key` y, si configuras `royalWorkspaceId`, `X-Expected-Workspace`: Royal Sales IA rechaza la clave si es de otra empresa.
+- Panel: sesiones de 7 días (`PANEL_SESION_HORAS`, máx. 720), bloqueo tras 5 intentos fallidos, y usuarios por workspace con `PANEL_USUARIOS`.
+
+Variables para el servicio de **QA** en Railway (nunca las de Impact ni APC):
+
+| Variable | Valor |
+|---|---|
+| `AJUSTES_ARCHIVO` | `ajustes.qa.json` |
+| `CRM_CLAVE_QA_ALPHA` / `CRM_CLAVE_QA_BETA` | clave de integración de cada workspace QA |
+| `PANEL_USUARIOS` | `[{"usuario":"alpha","claveVariable":"PANEL_CLAVE_ALPHA","workspaces":["qa-alpha"]}]` |
+| `PANEL_CLAVE_ALPHA` | clave (12+ caracteres) del usuario `alpha` |
+
+En `ajustes.qa.json` reemplaza `REEMPLAZAR_ID_FIRESTORE_QA_*` por el id de cada workspace QA en Royal Sales IA.
+
+Pruebas: `npm test` (sin red ni claves reales).

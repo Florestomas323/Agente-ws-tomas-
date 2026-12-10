@@ -110,8 +110,7 @@ export function numerosDeZona (zona) {
 }
 
 /** Texto con las zonas para que la IA sepa qué cubrimos y elija la correcta. */
-export function zonasParaIA () {
-  const zonas = listaZonas()
+export function zonasParaIA (zonas = listaZonas()) {
   if (!zonas.length) return ''
   return zonas.map(z => {
     const est = estadosDe(z).map(nombreEstado).join(', ')

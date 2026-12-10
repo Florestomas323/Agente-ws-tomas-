@@ -6,12 +6,14 @@ import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
 import {
   obtenerChat, crearOActualizarChat, agregarAlHistorial, contarRespuesta, botActivo, marcarConocidos,
-  listarCitas, actualizarCita, listarChats, yaProcesado, registrarCodigoRegalo
+  listarCitas, actualizarCita, listarChats, yaProcesado, registrarCodigoRegalo, fijarWorkspace
 } from './almacen.js'
 import {
   zonaDesdeAnuncio, zonaPorId, numerosDeZona, gruposDeZona, nombreEstado, hayZonas, quienAtiende, ofertaDesde, ofertaPorId, equipoDe, numeroBonito
 } from './zonas.js'
 import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm } from './crm.js'
+import { resolverWorkspaceInicial, zonaDelWorkspace, nombreWorkspace } from './workspace.js'
+import { idPrivado } from './privado.js'
 
 const esGrupoOEspecial = (jid) =>
   !jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') || jid === 'status@broadcast'
@@ -101,9 +103,12 @@ function tieneFraseClave (texto) {
  * Busca en el texto del anuncio y también en el primer mensaje (el mensaje prellenado del anuncio),
  * porque el nombre interno de la campaña en el Administrador de anuncios no llega por WhatsApp.
  */
-function datosAnuncio (anuncio, primerMensaje = '') {
+function datosAnuncio (anuncio, primerMensaje = '', workspaceId = '') {
   const texto = (anuncio.texto || '') + ' ' + primerMensaje
-  const z = anuncio.esAnuncio ? zonaDesdeAnuncio(texto) : null
+  const encontrada = anuncio.esAnuncio ? zonaDesdeAnuncio(texto) : null
+  // la zona (horarios, quién atiende, avisos) solo se acepta si es del workspace del chat:
+  // el mensaje del cliente puede sugerir una zona, pero nunca una de otra empresa
+  const z = encontrada && zonaDelWorkspace(encontrada, workspaceId) ? encontrada : null
   const o = ofertaDesde({ texto, zonaId: z?.id || '', esAnuncio: anuncio.esAnuncio })
   return {
     ...(anuncio.esAnuncio ? { anuncio: anuncio.titulo || '', anuncioId: anuncio.id || '', anuncioUrl: anuncio.url || '' } : {}),
@@ -131,7 +136,9 @@ export function crearManejador (io) {
    * Las citas por Meet las atiende Tomás: esas solo le llegan a él.
    */
   const avisarZona = (chat, texto, { modalidad } = {}) => {
-    const zona = zonaPorId(chat?.zona)
+    const z = zonaPorId(chat?.zona)
+    // los números y grupos de una zona solo reciben chats de SU workspace (si no, solo Tomás)
+    const zona = z && zonaDelWorkspace(z, chat?.workspaceId) ? z : null
     if (modalidad === 'meet') return io.avisar(texto, [], [])
     return io.avisar(texto, numerosDeZona(zona), gruposDeZona(zona))
   }
@@ -192,7 +199,7 @@ export function crearManejador (io) {
       crearOActualizarChat(jid, { resumen: { texto, t: Date.now() } })
       await avisarDueno(`📋 *Resumen de ${chat.nombreReal || chat.nombre || 'este chat'}* (${como}; Sofía queda en pausa)\n${texto}\n📱 ${numeroBonito(tel(chat, jid))}`)
     } catch (e) {
-      console.error('No pude hacer el resumen', jid, e.message)
+      console.error('No pude hacer el resumen', idPrivado(jid), e.message)
     }
   }
 
@@ -252,7 +259,7 @@ export function crearManejador (io) {
         await despuesDeResponder(jid, r)
       }
     } catch (e) {
-      console.error('Error al contestar', jid, e)
+      console.error('Error al contestar', idPrivado(jid), e?.message || e)
       try { await io.escribiendo(jid, false) } catch {}
       const ult = ultimoAvisoError.get(jid) || 0
       if (Date.now() - ult > 3600_000) {
@@ -269,6 +276,10 @@ export function crearManejador (io) {
   /** Avisos y CRM según lo que pasó en la respuesta */
   async function despuesDeResponder (jid, r) {
     let crm = false
+    if (r.ubicacion?.otroWorkspace) {
+      const ch = obtenerChat(jid)
+      await avisarDueno(`🧭 *${ch.nombre || 'Un prospecto'}* vive en la zona "${r.ubicacion.otroWorkspace.zona}", que es de ${nombreWorkspace(r.ubicacion.otroWorkspace.workspaceId)}.\nSigue en ${nombreWorkspace(ch.workspaceId)} (su workspace no cambia solo). Si hay que pasarlo, hazlo a mano.\n📱 ${numeroBonito(tel(ch, jid))}`).catch(() => {})
+    }
     if (r.ubicacion) {
       const ch = obtenerChat(jid)
       if (r.ubicacion.zonaNueva !== r.ubicacion.zonaAnterior || !ch.avisoUbicacion) {
@@ -372,7 +383,7 @@ export function crearManejador (io) {
         const horas = ajustes.pausaAlIntervenirHoras ?? 24
         crearOActualizarChat(jid, { estado: 'pausado', pausadoHasta: Date.now() + horas * 3600_000, seguimiento: null })
         clearTimeout(temporizadores.get(jid))
-        console.log(`Tomás intervino en ${jid}: bot en pausa ${horas} h`)
+        console.log(`Tomás intervino en ${idPrivado(jid)}: bot en pausa ${horas} h`)
       }
       if (['prospecto', 'pausado', 'humano'].includes(obtenerChat(jid).estado)) agregarAlHistorial(jid, 'tomas', texto, cuando)
       if (tomaba && tipoUpsert === 'notify') avisarResumen(jid, 'escribiste en el chat')
@@ -394,19 +405,23 @@ export function crearManejador (io) {
     if (!chat) {
       const modo = ajustes.modoRespuesta || 'campanas'
       const esProspecto = modo === 'todos' || modo === 'nuevos' || anuncio.esAnuncio || tieneFraseClave(texto)
+      // el workspace sale SOLO del anuncio o de la configuración, nunca del texto del cliente
+      const ws = esProspecto ? resolverWorkspaceInicial(anuncio) : null
       chat = crearOActualizarChat(jid, {
         ...base,
         estado: esProspecto ? 'prospecto' : 'conocido',
         origen: anuncio.esAnuncio ? 'anuncio' : (esProspecto ? (modo === 'campanas' ? 'frase clave' : modo) : ''),
-        ...(esProspecto ? datosAnuncio(anuncio, texto) : {})
+        ...(esProspecto ? datosAnuncio(anuncio, texto, ws.workspaceId) : {})
       })
-      if (esProspecto) { console.log(`Nuevo prospecto ${jid} (${chat.origen})`); nuevoProspecto = true }
+      if (ws) { fijarWorkspace(jid, ws); chat = obtenerChat(jid) }
+      if (esProspecto) { console.log(`Nuevo prospecto ${idPrivado(jid)} (${chat.origen})`); nuevoProspecto = true }
     } else {
       const cambios = { ...base }
       if (chat.estado === 'conocido' && (anuncio.esAnuncio || ajustes.modoRespuesta === 'todos')) {
+        asegurarWorkspace(jid, anuncio)
         cambios.estado = 'prospecto'
         cambios.origen = anuncio.esAnuncio ? 'anuncio' : 'todos'
-        Object.assign(cambios, datosAnuncio(anuncio, texto))
+        Object.assign(cambios, datosAnuncio(anuncio, texto, obtenerChat(jid).workspaceId))
         nuevoProspecto = true
       }
       if (chat.estado === 'pausado' && chat.pausadoHasta && Date.now() > chat.pausadoHasta) {
@@ -421,7 +436,8 @@ export function crearManejador (io) {
       // pero te aviso y queda en la app como "Pide información" para activarlo con un toque.
       if (!tieneFraseClave(texto)) return
       if (ajustes.frasesActivanChatsConocidos === true) {
-        chat = crearOActualizarChat(jid, { estado: 'prospecto', origen: 'frase clave', pideInfo: null, ...datosAnuncio(anuncio, texto) })
+        asegurarWorkspace(jid, anuncio)
+        chat = crearOActualizarChat(jid, { estado: 'prospecto', origen: 'frase clave', pideInfo: null, ...datosAnuncio(anuncio, texto, obtenerChat(jid).workspaceId) })
         nuevoProspecto = true
       } else {
         const yaAvisado = chat.pideInfo && Date.now() - chat.pideInfo < 6 * 3600_000
@@ -502,8 +518,17 @@ export function crearManejador (io) {
     if (n) console.log(`${n} chats existentes marcados como conocidos (el bot no les contestará)`)
   }
 
+  /** Fija el workspace de un chat que pasa a ser prospecto, si aún no tiene (una sola vez) */
+  function asegurarWorkspace (jid, anuncio = { esAnuncio: false }) {
+    const chat = obtenerChat(jid)
+    if (!chat || chat.workspaceId) return chat?.workspaceId || ''
+    fijarWorkspace(jid, resolverWorkspaceInicial(anuncio))
+    return obtenerChat(jid).workspaceId || ''
+  }
+
   /** Cuando activas un chat desde la app: si el último mensaje es del cliente, el bot contesta ya */
   function contestarAhora (jid) {
+    asegurarWorkspace(jid)
     const chat = obtenerChat(jid)
     const ultimo = chat?.historial?.[chat.historial.length - 1]
     if (chat?.estado === 'prospecto' && ultimo?.rol === 'cliente' && botActivo()) programarRespuesta(jid)
@@ -553,7 +578,7 @@ export function crearManejador (io) {
           actualizarCita(c.id, { recordatorio: { enviado: Date.now() } })
           await avisarZona(chat || { zona: c.zona }, `⏰ Recordatorio enviado a ${c.nombre} para su cita de ${formatoCita(c)} (${c.modalidad === 'meet' ? 'Meet' : 'presencial'}).`, { modalidad: c.modalidad })
         } catch (e) {
-          console.error('No pude enviar el recordatorio', c.id, e.message)
+          console.error('No pude enviar el recordatorio', c.id, e.message) // c.id es el id de la cita, no un teléfono
         }
         continue
       }
@@ -605,9 +630,9 @@ export function crearManejador (io) {
         await io.escribiendo(chat.id, false)
         agregarAlHistorial(chat.id, 'bot', r.texto)
         crearOActualizarChat(chat.id, { seguimiento: { n: hechos + 1, t: Date.now() } })
-        console.log(`Seguimiento ${hechos + 1} enviado a ${chat.id}`)
+        console.log(`Seguimiento ${hechos + 1} enviado a ${idPrivado(chat.id)}`)
       } catch (e) {
-        console.error('No pude enviar el seguimiento', chat.id, e.message)
+        console.error('No pude enviar el seguimiento', idPrivado(chat.id), e.message)
       } finally {
         ocupados.delete(chat.id)
       }
@@ -621,5 +646,5 @@ export function crearManejador (io) {
     await procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
   }
 
-  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, revisarRecordatorios, revisarSeguimientos, revisarTodo }
+  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, revisarRecordatorios, revisarSeguimientos, revisarTodo, asegurarWorkspace }
 }

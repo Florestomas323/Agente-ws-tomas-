@@ -194,7 +194,7 @@ export function invitadosDe (zona) {
 }
 
 /** Crea la cita (revalida el cupo). Si hay Apps Script, la pone en Google Calendar (con Meet si es virtual). */
-export async function crearCita ({ chatId, telefono, nombre, inicioISO, direccion, ciudad, notas, zona, estadoUS, modalidad = 'presencial', tzCliente = '', excluirId = null, codigoPostal = '', extraDescripcion = '' }) {
+export async function crearCita ({ chatId, telefono, nombre, inicioISO, direccion, ciudad, notas, zona, estadoUS, modalidad = 'presencial', tzCliente = '', excluirId = null, codigoPostal = '', extraDescripcion = '', workspaceId = '' }) {
   const esMeet = modalidad === 'meet'
   const inicio = DateTime.fromISO(inicioISO, { setZone: true })
   if (!inicio.isValid) throw new Error('Fecha y hora inválidas')
@@ -221,6 +221,7 @@ export async function crearCita ({ chatId, telefono, nombre, inicioISO, direccio
   const cita = {
     id: 'c' + Date.now() + crypto.randomUUID().slice(0, 8),
     chatId, telefono, nombre, ciudad, notas,
+    workspaceId, // copia del workspace del chat (inmutable): sirve para filtrar el panel por empresa
     direccion: esMeet ? '' : direccion,
     modalidad: esMeet ? 'meet' : 'presencial',
     meetEnlace: esMeet ? (config.meetEnlace || '') : '',

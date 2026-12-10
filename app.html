@@ -447,9 +447,12 @@ a{color:inherit}
   async function verAjustes () {
     estado = await api('/api/estado'); zona = estado.zona || zona
     const w = estado.wa
+    const dueno = estado.permisos ? estado.permisos.dueno : true
     const instalada = navigator.standalone || matchMedia('(display-mode: standalone)').matches
     let bloqueWA
-    if (w.conectado) {
+    if (!dueno) {
+      bloqueWA = `<div class="ajuste"><div><div class="nombre">${w.conectado ? 'WhatsApp conectado' : 'WhatsApp sin conexión'}</div><div class="suave pequeno">La vinculación la maneja el dueño.</div></div><span class="punto ${w.conectado ? 'ok' : ''}"></span></div>`
+    } else if (w.conectado) {
       bloqueWA = `<div class="ajuste"><div><div class="nombre">WhatsApp conectado</div><div class="suave pequeno">+${esc(w.numero)} · desde ${esc(horaCorta(w.desde))}</div></div><span class="punto ok"></span></div>
         <div class="ajuste"><div class="suave pequeno">Desvincula si quieres usar otro número.</div><button class="boton peligro" id="desvincular">Desvincular</button></div>`
     } else if (w.codigo || w.qr) {
@@ -464,21 +467,37 @@ a{color:inherit}
       ${cabecera('Ajustes', 'El bot, la conexión con WhatsApp y la app.')}
       <div class="lista">
         <div class="ajuste"><div><div class="nombre">Bot encendido</div><div class="suave pequeno">${estado.botActivo ? 'Contesta a los prospectos nuevos' : 'No contesta a nadie'}</div></div>
-          <button class="interruptor" role="switch" aria-checked="${estado.botActivo}" aria-label="Bot encendido" id="interruptor"></button></div>
+          ${dueno ? `<button class="interruptor" role="switch" aria-checked="${estado.botActivo}" aria-label="Bot encendido" id="interruptor"></button>` : ''}</div>
       </div>
       <h2 class="seccion">WhatsApp</h2>
       <div class="lista">${bloqueWA}</div>
+      <h2 class="seccion">Envíos fallidos a Royal Sales IA</h2>
+      <div class="lista" id="fallidos"><div class="ajuste"><div class="suave pequeno">${estado.fallidos ? estado.fallidos + ' pendiente(s) de revisar.' : 'Ninguno.'}</div>${estado.fallidos ? '<button class="boton" id="verFallidos">Ver</button>' : ''}</div></div>
+      ${estado.permisos ? `<div class="suave pequeno" style="padding:8px 4px">Sesión: ${esc(estado.permisos.usuario)}${dueno ? ' (dueño)' : ' · ' + esc(estado.permisos.workspaces.join(', '))}</div>` : ''}
       ${instalada ? '' : `<h2 class="seccion">Instalar en tu pantalla de inicio</h2>
       <div class="lista"><ol class="pasos" style="padding-top:14px"><li>Abre esta página en Safari.</li><li>Toca el botón Compartir.</li><li>Elige “Agregar a pantalla de inicio”.</li><li>Abre la app desde el ícono y entra con tu clave una vez.</li></ol></div>`}
       <h2 class="seccion">Cambiar cómo habla Sofía</h2>
       <div class="lista"><div class="ajuste"><div class="suave pequeno">Los horarios, la oferta y el estilo se editan en GitHub: <b>negocio.md</b>, <b>estilo.md</b> y <b>ajustes.json</b>.</div></div></div>
       <div style="margin-top:28px;text-align:center"><a class="boton" href="/salir">Cerrar sesión</a></div>`
-    $('#interruptor').addEventListener('click', async (e) => {
+    $('#verFallidos')?.addEventListener('click', verFallidos)
+    $('#interruptor')?.addEventListener('click', async (e) => {
       const nuevo = e.currentTarget.getAttribute('aria-checked') !== 'true'
       e.currentTarget.setAttribute('aria-checked', String(nuevo))
       try { await api('/api/accion', { accion: nuevo ? 'bot_on' : 'bot_off' }); aviso(nuevo ? 'Bot encendido' : 'Bot apagado'); verAjustes() } catch (err) { aviso(err.message); verAjustes() }
     })
     $('#desvincular')?.addEventListener('click', () => hoja([{ texto: 'Desvincular WhatsApp', rojo: true, accion: async () => { await api('/api/accion', { accion: 'desvincular' }); aviso('WhatsApp desvinculado'); setTimeout(verAjustes, 1500) } }]))
+  }
+
+  async function verFallidos () {
+    const caja = $('#fallidos')
+    try {
+      const { fallidos } = await api('/api/crm/fallidos')
+      caja.innerHTML = fallidos.length ? fallidos.map(f => `<div class="ajuste"><div><div class="nombre">${esc(f.nombre || 'Prospecto')} · ${esc(f.tipo === 'lead' ? 'datos' : f.evento)}</div>
+        <div class="suave pequeno">${esc(f.workspaceNombre)} · ${esc(f.motivo)}${f.status ? ' (' + esc(String(f.status)) + ')' : ''}${f.error ? ' · ' + esc(f.error) : ''}</div></div>
+        <div style="display:flex;gap:6px"><button class="boton" data-reintentar="${esc(f.id)}">Reintentar</button><button class="boton peligro" data-descartar="${esc(f.id)}">Descartar</button></div></div>`).join('') : '<div class="ajuste"><div class="suave pequeno">Ninguno.</div></div>'
+      caja.querySelectorAll('[data-reintentar]').forEach(b => b.addEventListener('click', async () => { try { await api('/api/crm/reintentar', { id: b.dataset.reintentar }); aviso('Se volvió a poner en la cola'); verFallidos() } catch (e) { aviso(e.message) } }))
+      caja.querySelectorAll('[data-descartar]').forEach(b => b.addEventListener('click', async () => { try { await api('/api/crm/descartar', { id: b.dataset.descartar }); aviso('Descartado (queda en la auditoría)'); verFallidos() } catch (e) { aviso(e.message) } }))
+    } catch (e) { aviso(e.message) }
   }
 
   async function accionChat (id, accion, volver) {

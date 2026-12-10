@@ -1,7 +1,8 @@
 // App web del agente: se instala en la pantalla de inicio del iPhone/iPad.
-// Sirve la app (app.html), su ícono/manifiesto y una pequeña API JSON protegida con PANEL_CLAVE.
+// Sirve la app (app.html), su ícono/manifiesto y una pequeña API JSON.
+// Acceso: sesiones con caducidad y permisos por workspace (ver sesiones.js). El dueño ve todo;
+// un usuario de workspace solo ve y opera lo de sus workspaces.
 import http from 'node:http'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,15 +10,22 @@ import { DateTime } from 'luxon'
 import { config, ajustes } from './config.js'
 import { estadoWA, desvincular, enviarComoTomas, contestarAhora, tomarChat } from './whatsapp.js'
 import {
-  listarChats, listarCitas, obtenerChat, crearOActualizarChat, botActivo, cambiarBotActivo
+  listarChats, listarCitas, obtenerChat, crearOActualizarChat, botActivo, cambiarBotActivo,
+  listarFallidos, fallidoPorId, reintentarFallido, descartarFallido, registrarAuditoria, listarAuditoria
 } from './almacen.js'
+import {
+  verificarCredencial, crearSesion, leerSesion, cerrarSesion, puedeIntentar, registrarFallo, limpiarFallos,
+  esDueno, puedeVerWorkspace, horasSesion
+} from './sesiones.js'
+import { nombreWorkspace } from './workspace.js'
+import { procesarColaCrm } from './crm.js'
 import { ICONO_180, ICONO_192, ICONO_512 } from './icono.js'
 import { listaZonas, zonaPorId, nombreEstado, ofertaPorId } from './zonas.js'
 
 const aqui = path.dirname(fileURLToPath(import.meta.url))
 const APP_HTML = fs.readFileSync(path.join(aqui, 'app.html'), 'utf8')
 const zona = () => ajustes.zonaHoraria || 'America/Chicago'
-const ficha = () => crypto.createHash('sha256').update('panel:' + config.panelClave).digest('hex').slice(0, 32)
+const COOKIE = 'rc_sesion'
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 const MANIFIESTO = JSON.stringify({
@@ -35,11 +43,47 @@ const MANIFIESTO = JSON.stringify({
   ]
 })
 
-function autorizado (req) {
-  if (!config.panelClave) return false
-  const cookies = Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')))
-  return cookies.panel === ficha()
+function leerCookies (req) {
+  const out = {}
+  for (const parte of (req.headers.cookie || '').split(';')) {
+    const i = parte.indexOf('=')
+    if (i > 0) out[parte.slice(0, i).trim()] = parte.slice(i + 1).trim()
+  }
+  return out
 }
+const tokenDe = (req) => leerCookies(req)[COOKIE] || ''
+
+/** Sesión vigente de la petición, o null */
+function sesionDe (req) { return leerSesion(tokenDe(req)) }
+
+/** IP del cliente (Railway pone la real al principio de X-Forwarded-For) */
+const ipDe = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '?'
+
+/**
+ * Protección CSRF para POST: el cuerpo de la API debe ser JSON (un formulario de otro sitio no
+ * puede mandarlo sin preflight) y, si el navegador manda Origin, debe ser este mismo sitio.
+ */
+function mismoOrigen (req) {
+  const origen = req.headers.origin
+  if (!origen) return true
+  let host = ''
+  try { host = new URL(origen).host } catch { return false }
+  const propios = [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean).map(h => String(h).split(',')[0].trim())
+  return propios.includes(host)
+}
+
+const SEGURIDAD = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+}
+
+/** ¿La sesión puede ver este chat? Por su workspace (fijado e inmutable). Sin workspace: solo el dueño. */
+const veChat = (sesion, c) => Boolean(c) && puedeVerWorkspace(sesion, c.workspaceId)
+/** Citas: por el workspace guardado en la cita o, si es vieja, el de su chat */
+const veCita = (sesion, cita) => puedeVerWorkspace(sesion, cita.workspaceId || obtenerChat(cita.chatId)?.workspaceId)
 
 function leerCuerpo (req) {
   return new Promise((resolve) => {
@@ -66,6 +110,8 @@ function resumenChat (c) {
     anuncio: c.anuncio || '',
     zona: c.zona || '',
     zonaNombre: zonaPorId(c.zona)?.nombre || '',
+    workspace: c.workspaceId || '',
+    workspaceNombre: c.workspaceId ? nombreWorkspace(c.workspaceId) : '',
     lugar: [c.ciudad, c.estadoUS ? nombreEstado(c.estadoUS) : '', c.codigoPostal].filter(Boolean).join(', '),
     crm: c.crm ? true : false,
     avance: c.avance || '',
@@ -83,22 +129,28 @@ function resumenChat (c) {
 /** Chats que se muestran en la app: los del bot y los que ya tenías pero pidieron información */
 const visible = (c) => c.estado !== 'conocido' || Boolean(c.pideInfo)
 
-function datosEstado () {
-  const chats = listarChats().filter(visible)
+function datosEstado (sesion) {
+  const dueno = esDueno(sesion)
+  const chats = listarChats().filter(visible).filter(c => veChat(sesion, c))
   const espera = (c) => c.estado === 'humano' || (c.estado === 'conocido' && c.pideInfo)
   const inicioHoy = DateTime.now().setZone(zona()).startOf('day').toMillis()
   const inicioSemana = DateTime.now().setZone(zona()).startOf('week').toMillis()
   const ahoraMs = Date.now()
-  const citas = listarCitas().filter(c => c.estado === 'agendada')
+  const citas = listarCitas().filter(c => c.estado === 'agendada').filter(c => veCita(sesion, c))
   return {
-    wa: {
-      conectado: estadoWA.conectado,
-      numero: estadoWA.numero,
-      desde: estadoWA.desde,
-      codigo: estadoWA.conectado ? '' : estadoWA.codigoVinculacion,
-      qr: estadoWA.conectado ? '' : estadoWA.qrImagen,
-      error: estadoWA.conectado ? '' : estadoWA.ultimoError
-    },
+    // el código y el QR de vinculación dan acceso a TU WhatsApp: solo los ve el dueño
+    wa: dueno
+      ? {
+          conectado: estadoWA.conectado,
+          numero: estadoWA.numero,
+          desde: estadoWA.desde,
+          codigo: estadoWA.conectado ? '' : estadoWA.codigoVinculacion,
+          qr: estadoWA.conectado ? '' : estadoWA.qrImagen,
+          error: estadoWA.conectado ? '' : estadoWA.ultimoError
+        }
+      : { conectado: estadoWA.conectado, numero: '', desde: null, codigo: '', qr: '', error: '' },
+    permisos: { dueno, usuario: sesion.usuario, workspaces: dueno ? ['*'] : sesion.workspaces },
+    fallidos: listarFallidos().filter(f => puedeVerWorkspace(sesion, f.workspaceId)).length,
     botActivo: botActivo(),
     zona: zona(),
     zonas: listaZonas().map(z => ({ id: z.id, nombre: z.nombre || z.id })),
@@ -143,6 +195,7 @@ button{width:100%;margin-top:14px;font:inherit;font-weight:600;padding:12px;bord
 ${sinClave
     ? '<h1>Falta configurar</h1><p>Agrega la variable PANEL_CLAVE en Railway para proteger la app.</p>'
     : `<h1>Entrar</h1><p>Escribe la clave de Royal Cita IA.</p>
+<label for="usuario">Usuario <span style="opacity:.7">(vacío si eres el dueño)</span></label><input id="usuario" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" style="margin-bottom:12px">
 <label for="clave">Clave</label><input id="clave" type="password" name="clave" autocomplete="current-password" autofocus>
 <button>Entrar</button>${error ? `<div class="error">${esc(error)}</div>` : ''}`}
 </form></body></html>`
@@ -153,10 +206,12 @@ ${sinClave
 export function iniciarPanel () {
   const servidor = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x')
+    for (const [k, v] of Object.entries(SEGURIDAD)) res.setHeader(k, v)
     const html = (h, codigo = 200, extra = {}) => { res.writeHead(codigo, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...extra }); res.end(h) }
     const json = (obj, codigo = 200) => { res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)) }
     const png = (b64) => { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }); res.end(Buffer.from(b64, 'base64')) }
     const ir = (a, extra = {}) => { res.writeHead(303, { Location: a, ...extra }); res.end() }
+    const borrarCookies = [`${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`, 'panel=; Path=/; Max-Age=0']
 
     try {
       // públicos
@@ -167,57 +222,126 @@ export function iniciarPanel () {
       if (url.pathname === '/icono-512.png') return png(ICONO_512)
 
       if (url.pathname === '/entrar' && req.method === 'POST') {
-        const { clave } = await leerCuerpo(req)
-        if (config.panelClave && clave === config.panelClave) {
-          return ir('/', { 'Set-Cookie': `panel=${ficha()}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000` })
+        const ip = ipDe(req)
+        if (!mismoOrigen(req)) return html(paginaEntrar('Origen no permitido'), 403)
+        if (!puedeIntentar(ip)) {
+          registrarAuditoria('panel', 'entrada_bloqueada', { ip })
+          return html(paginaEntrar('Demasiados intentos. Espera 15 minutos.'), 429)
         }
-        return html(paginaEntrar('Clave incorrecta'), 401)
+        const { usuario, clave } = await leerCuerpo(req)
+        const u = verificarCredencial(usuario, clave)
+        if (!u) {
+          registrarFallo(ip)
+          registrarAuditoria('panel', 'entrada_fallida', { ip, usuario: String(usuario || 'dueno').slice(0, 40) })
+          return html(paginaEntrar('Usuario o clave incorrectos'), 401)
+        }
+        limpiarFallos(ip)
+        const token = crearSesion(u)
+        registrarAuditoria(u.usuario, 'entrada', { ip })
+        return ir('/', { 'Set-Cookie': [`${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${horasSesion() * 3600}`, 'panel=; Path=/; Max-Age=0'] })
       }
-      if (url.pathname === '/salir') return ir('/', { 'Set-Cookie': 'panel=; Path=/; Max-Age=0' })
+      if (url.pathname === '/salir') {
+        const s = sesionDe(req)
+        cerrarSesion(tokenDe(req))
+        if (s) registrarAuditoria(s.usuario, 'salida', {})
+        return ir('/', { 'Set-Cookie': borrarCookies })
+      }
 
-      const ok = autorizado(req)
-      if (url.pathname.startsWith('/api/') && !ok) return json({ error: 'sin_sesion' }, 401)
-      if (!ok) return html(paginaEntrar())
+      const sesion = sesionDe(req)
+      if (url.pathname.startsWith('/api/') && !sesion) return json({ error: 'sin_sesion' }, 401)
+      if (!sesion) return html(paginaEntrar(), 200, tokenDe(req) ? { 'Set-Cookie': borrarCookies } : {})
+      if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
+        if (!mismoOrigen(req)) return json({ error: 'origen_no_permitido' }, 403)
+        if (!String(req.headers['content-type'] || '').includes('application/json')) return json({ error: 'se_espera_json' }, 415)
+      }
+      const dueno = esDueno(sesion)
 
       // ---- API ----
-      if (url.pathname === '/api/estado') return json(datosEstado())
+      if (url.pathname === '/api/estado') return json(datosEstado(sesion))
+
+      if (url.pathname === '/api/yo') return json({ usuario: sesion.usuario, dueno, workspaces: dueno ? ['*'] : sesion.workspaces, expira: sesion.expira })
 
       if (url.pathname === '/api/chats') {
-        return json({ chats: listarChats().filter(visible).slice(0, 200).map(resumenChat) })
+        return json({ chats: listarChats().filter(visible).filter(c => veChat(sesion, c)).slice(0, 200).map(resumenChat) })
       }
 
       if (url.pathname === '/api/chat') {
         const c = obtenerChat(url.searchParams.get('id'))
-        if (!c) return json({ error: 'no_encontrado' }, 404)
+        // otro workspace = "no existe" (no se confirma ni que el chat exista)
+        if (!c || !veChat(sesion, c)) return json({ error: 'no_encontrado' }, 404)
         return json({
           chat: { ...resumenChat(c), historial: c.historial },
           citas: listarCitas().filter(x => x.chatId === c.id)
         })
       }
 
-      if (url.pathname === '/api/citas') return json({ citas: listarCitas() })
+      if (url.pathname === '/api/citas') return json({ citas: listarCitas().filter(c => veCita(sesion, c)) })
 
       if (url.pathname === '/api/accion' && req.method === 'POST') {
         const { accion, id } = await leerCuerpo(req)
-        const existe = id && obtenerChat(id)
-        if (accion === 'bot_on') cambiarBotActivo(true)
-        else if (accion === 'bot_off') cambiarBotActivo(false)
-        else if (accion === 'activar' && existe) { crearOActualizarChat(id, { estado: 'prospecto', pausadoHasta: null, pideInfo: null }); contestarAhora(id) }
-        else if (accion === 'pausar' && existe) tomarChat(id)
-        else if (accion === 'ignorar' && existe) crearOActualizarChat(id, { estado: 'conocido', pideInfo: null })
-        else if (accion === 'desvincular') await desvincular()
-        else return json({ error: 'accion_invalida' }, 400)
+        const soloDueno = ['bot_on', 'bot_off', 'desvincular']
+        if (soloDueno.includes(accion)) {
+          if (!dueno) return json({ error: 'sin_permiso' }, 403)
+          if (accion === 'bot_on') cambiarBotActivo(true)
+          else if (accion === 'bot_off') cambiarBotActivo(false)
+          else await desvincular()
+          registrarAuditoria(sesion.usuario, 'accion', { accion })
+          return json({ ok: true })
+        }
+        const chat = typeof id === 'string' ? obtenerChat(id) : null
+        if (!['activar', 'pausar', 'ignorar'].includes(accion)) return json({ error: 'accion_invalida' }, 400)
+        if (!chat || !veChat(sesion, chat)) return json({ error: 'no_encontrado' }, 404)
+        if (accion === 'activar') { crearOActualizarChat(id, { estado: 'prospecto', pausadoHasta: null, pideInfo: null }); contestarAhora(id) }
+        else if (accion === 'pausar') tomarChat(id)
+        else crearOActualizarChat(id, { estado: 'conocido', pideInfo: null })
+        registrarAuditoria(sesion.usuario, 'accion', { accion, chatId: id, workspaceId: chat.workspaceId || null })
         return json({ ok: true })
       }
 
       if (url.pathname === '/api/enviar' && req.method === 'POST') {
         const { id, texto } = await leerCuerpo(req)
+        const chat = typeof id === 'string' ? obtenerChat(id) : null
+        if (!chat || !veChat(sesion, chat)) return json({ error: 'no_encontrado' }, 404)
         try {
           await enviarComoTomas(id, texto)
+          registrarAuditoria(sesion.usuario, 'mensaje_enviado', { chatId: id, workspaceId: chat.workspaceId || null, largo: String(texto || '').length })
           return json({ ok: true })
         } catch (e) {
           return json({ error: e.message }, 400)
         }
+      }
+
+      // ---- envíos fallidos al CRM (recuperables) ----
+      if (url.pathname === '/api/crm/fallidos') {
+        const lista = listarFallidos().filter(f => puedeVerWorkspace(sesion, f.workspaceId)).reverse().slice(0, 200)
+        return json({
+          fallidos: lista.map(f => {
+            const c = obtenerChat(f.chatId)
+            return {
+              id: f.id, eventId: f.eventId, tipo: f.tipo, evento: f.evento || '', motivo: f.motivo, status: f.status,
+              error: f.ultimoError || '', fallidoEn: f.fallidoEn, workspace: f.workspaceId || '',
+              workspaceNombre: f.workspaceId ? nombreWorkspace(f.workspaceId) : 'sin workspace',
+              nombre: c?.nombreReal || c?.nombre || '', chatId: f.chatId
+            }
+          })
+        })
+      }
+      if ((url.pathname === '/api/crm/reintentar' || url.pathname === '/api/crm/descartar') && req.method === 'POST') {
+        const { id, nota } = await leerCuerpo(req)
+        const f = typeof id === 'string' ? fallidoPorId(id) : null
+        if (!f || !puedeVerWorkspace(sesion, f.workspaceId)) return json({ error: 'no_encontrado' }, 404)
+        if (url.pathname.endsWith('reintentar')) {
+          reintentarFallido(id, sesion.usuario)
+          procesarColaCrm().catch(e => console.error('Cola CRM:', e.message))
+        } else {
+          descartarFallido(id, sesion.usuario, nota)
+        }
+        return json({ ok: true })
+      }
+
+      if (url.pathname === '/api/auditoria') {
+        if (!dueno) return json({ error: 'sin_permiso' }, 403)
+        return json({ auditoria: listarAuditoria().reverse().slice(0, 300) })
       }
 
       if (url.pathname.startsWith('/api/')) return json({ error: 'no_existe' }, 404)

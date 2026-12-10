@@ -1,0 +1,9 @@
+# Nunca subir a GitHub: sesión de WhatsApp, conversaciones, citas y secretos
+node_modules/
+datos/
+data/
+*.env
+.env*
+estado.json
+estado.json.tmp
+sesion-whatsapp/

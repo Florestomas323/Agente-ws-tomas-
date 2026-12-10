@@ -11,6 +11,7 @@ import { config, ajustes } from './config.js'
 import { crearManejador } from './manejador.js'
 import { obtenerChat, crearOActualizarChat, agregarAlHistorial } from './almacen.js'
 import { transcribirAudio } from './audio.js'
+import { idPrivado } from './privado.js'
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'warn' })
 const carpetaSesion = path.join(config.carpetaDatos, 'sesion-whatsapp')
@@ -81,7 +82,8 @@ const manejador = crearManejador({
     }
     const destinos = [...new Set([dueno, ...extras.map(n => `${n}@s.whatsapp.net`), ...deGrupos].filter(Boolean))]
     for (const destino of destinos) {
-      console.log('AVISO →', destino, texto.replace(/\n/g, ' | '))
+      // el texto del aviso trae nombres, teléfonos y direcciones: no va a los logs
+      console.log('AVISO →', idPrivado(destino), `(${texto.length} caracteres)`)
       try { await enviar(destino, { text: texto }) } catch (e) { console.error('No pude enviar el aviso:', e.message) }
     }
   },
@@ -131,7 +133,8 @@ export async function iniciarWhatsApp () {
         try {
           const codigo = await actual.requestPairingCode(config.numeroWhatsApp)
           estadoWA.codigoVinculacion = codigo?.match(/.{1,4}/g)?.join('-') || codigo
-          console.log('CÓDIGO DE VINCULACIÓN:', estadoWA.codigoVinculacion)
+          // el código permite vincular TU WhatsApp: solo se ve en el panel (dueño), nunca en los logs
+          console.log('Código de vinculación listo: ábrelo en el panel')
         } catch (e) {
           estadoWA.ultimoError = 'No pude pedir el código: ' + e.message
         }

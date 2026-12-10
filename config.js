@@ -22,8 +22,11 @@ export const config = {
   puerto: Number(env.PORT || 3000)
 }
 
+/** Archivo de ajustes: ajustes.json, o el que diga AJUSTES_ARCHIVO (p. ej. ajustes.qa.json para QA) */
+export const archivoAjustes = path.resolve(aqui, (env.AJUSTES_ARCHIVO || 'ajustes.json').trim())
+
 export function cargarAjustes () {
-  const crudo = JSON.parse(fs.readFileSync(path.join(aqui, 'ajustes.json'), 'utf8'))
+  const crudo = JSON.parse(fs.readFileSync(archivoAjustes, 'utf8'))
   // quita las claves de ayuda que empiezan con "_"
   for (const k of Object.keys(crudo)) if (k.startsWith('_')) delete crudo[k]
   return crudo

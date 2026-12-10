@@ -9,6 +9,7 @@ import {
   hayZonas, zonaPorId, zonaDesdeUbicacion, zonasParaIA, codigoEstado, nombreEstado, quienAtiende, zonaHorariaDe,
   zonaHorariaEstado, estadoDesdeZip, ofertaPorId, ofertaValeEn, equipoDe
 } from './zonas.js'
+import { zonaDelWorkspace, workspaceDeZona, zonasDelWorkspace } from './workspace.js'
 
 let clienteIA = null
 export function usarClienteIA (c) { clienteIA = c } // para pruebas
@@ -152,7 +153,7 @@ function hace (ms) {
 function sistema (chat, { seguimiento = false } = {}) {
   const zona = zonaPorId(chat.zona)
   const citas = citasVigentes(chat.id)
-  const listado = zonasParaIA()
+  const listado = zonasParaIA(zonasDelWorkspace(chat.workspaceId)) // solo las zonas de SU workspace
   const oferta = ofertaActiva(chat)
   const ofertaOriginal = ofertaPorId(chat.oferta)
   const describir = (c) => `${formatoCita(c)} — ${c.modalidad === 'meet' ? 'por Google Meet' : 'presencial en ' + c.direccion}` +
@@ -303,18 +304,24 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     // el código postal manda: confirma el estado aunque el cliente o la IA digan otro
     const estado = estadoDesdeZip(zip) || codigoEstado(entrada.estado)
     let zona = null
+    let otroWorkspace = null
     if (hayZonas()) {
       const elegida = entrada.zona && entrada.zona !== 'ninguna' ? zonaPorId(entrada.zona) : null
       const porUbicacion = zonaDesdeUbicacion(ciudad, estado)
       // si la IA eligió una zona que no cubre el estado del ZIP, gana la ubicación
-      zona = elegida && (!estado || (elegida.estados || []).map(codigoEstado).includes(estado)) ? elegida : porUbicacion
+      const candidata = elegida && (!estado || (elegida.estados || []).map(codigoEstado).includes(estado)) ? elegida : porUbicacion
+      // Aislamiento: ni la ubicación ni la IA pueden llevar el chat a una zona de OTRO workspace.
+      // Si vive en territorio de otra empresa, se queda en su workspace, sin zona presencial
+      // (solo Meet) y se avisa a Tomás para que decida a mano.
+      if (candidata && zonaDelWorkspace(candidata, chat.workspaceId)) zona = candidata
+      else if (candidata) otroWorkspace = { zona: candidata.nombre || candidata.id, workspaceId: workspaceDeZona(candidata) }
     }
     const anterior = chat.zona || ''
     const ofertaOriginal = ofertaPorId(chat.oferta)
     const ofertaNoAplica = Boolean(ofertaOriginal && !ofertaValeEn(ofertaOriginal, estado))
     crearOActualizarChat(chat.id, { ciudad, estadoUS: estado, codigoPostal: zip, zona: zona?.id || '', ofertaNoAplica })
     if (zona && (!ofertaOriginal || !ofertaNoAplica)) marcarAvance(chat.id, 'cobertura', 'Cobertura validada')
-    resultado.ubicacion = { zonaAnterior: anterior, zonaNueva: zona?.id || '', ciudad, estado, zip, fueraDeOferta: ofertaNoAplica ? ofertaOriginal.nombre : '' }
+    resultado.ubicacion = { zonaAnterior: anterior, zonaNueva: zona?.id || '', ciudad, estado, zip, fueraDeOferta: ofertaNoAplica ? ofertaOriginal.nombre : '', ...(otroWorkspace ? { otroWorkspace } : {}) }
     if (!hayZonas()) return { guardado: true, nota: 'Ofrece primero la cita presencial.' }
     if (ofertaNoAplica && !zona) {
       return { guardado: true, presencial: false, nota: `La promoción "${ofertaOriginal.nombre}" no aplica en ${nombreEstado(estado) || 'su zona'}. Dile con amabilidad que vas a confirmar con el equipo la disponibilidad para su zona y usa pasar_a_humano. No le prometas nada.` }
@@ -357,6 +364,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
       modalidad,
       tzCliente: tzDelCliente(chat),
       chatId: chat.id,
+      workspaceId: chat.workspaceId || '',
       telefono: chat.telefono,
       nombre: entrada.nombre,
       inicioISO: entrada.inicio,
@@ -393,6 +401,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
       modalidad,
       tzCliente: tzDelCliente(chat),
       chatId: chat.id,
+      workspaceId: chat.workspaceId || '',
       telefono: chat.telefono,
       nombre: anterior.nombre,
       inicioISO: entrada.inicio,

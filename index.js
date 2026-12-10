@@ -1,15 +1,24 @@
 // Punto de entrada: arranca el panel web y la conexión con WhatsApp.
-import { config } from './config.js'
-import { guardarYa } from './almacen.js'
+import { config, archivoAjustes } from './config.js'
+import { guardarYa, migrarWorkspaces } from './almacen.js'
 import { iniciarPanel } from './panel.js'
 import { iniciarWhatsApp } from './whatsapp.js'
+import { modoMultiTenant, listaWorkspaces, revisarConfiguracionWorkspaces, resolverWorkspaceMigracion, workspacePorDefecto } from './workspace.js'
+import { revisarUsuariosPanel, purgarSesiones } from './sesiones.js'
 
 const faltan = []
 if (!config.anthropicKey) faltan.push('ANTHROPIC_API_KEY')
-if (!config.panelClave) faltan.push('PANEL_CLAVE')
 if (!config.numeroWhatsApp) faltan.push('NUMERO_WHATSAPP')
 if (faltan.length) console.warn('⚠️ Faltan variables:', faltan.join(', '))
 if (!config.calendarioUrl) console.warn('ℹ️ Sin CALENDARIO_URL: las citas no se crean en Google Calendar ni llevan enlace de Meet.')
+
+// ---- aislamiento multi-tenant: revisión de configuración y migración única ----
+console.log(`Ajustes: ${archivoAjustes.split('/').pop()} · ${modoMultiTenant() ? 'multi-tenant' : 'una sola cuenta'} · workspaces: ${listaWorkspaces().map(w => w.id).join(', ') || '—'} · por defecto: ${workspacePorDefecto() || '—'}`)
+for (const p of [...revisarConfiguracionWorkspaces(), ...revisarUsuariosPanel()]) console.warn('⚠️ Configuración:', p)
+const migrados = migrarWorkspaces(resolverWorkspaceMigracion)
+if (migrados.chats || migrados.items) console.log(`Migración de workspaces: ${migrados.chats} chats, ${migrados.items} envíos`)
+purgarSesiones()
+setInterval(() => purgarSesiones(), 3600_000).unref()
 
 iniciarPanel()
 iniciarWhatsApp().catch(e => {
