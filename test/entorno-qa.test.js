@@ -100,3 +100,59 @@ test('E09: index.js con ajustes.qa.json y APP_ENV=qa pero sin STRICT_TENANT_ROUT
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.match(r.stderr, /STRICT_TENANT_ROUTING/)
 })
+
+// ---- Número de WhatsApp en QA (decisión del dueño del 2026-12-10) ----
+// El bloqueo de números de producción sigue probándose con un número FICTICIO prohibido
+// (15550000000 en ajustes.qa.json); el número del dueño queda permitido con aviso.
+
+/** revisarEntorno() con el ajustes.qa.json REAL, en un proceso aparte y sin abrir WhatsApp */
+function entornoConAjustesQA (numero) {
+  const env = { ...process.env, ...BASE_QA, NUMERO_WHATSAPP: numero, AJUSTES_ARCHIVO: 'ajustes.qa.json', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'royal-cita-qa-')) }
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', "const w = await import('./workspace.js'); console.log(JSON.stringify(w.revisarEntorno()))"], { cwd: raiz, env, encoding: 'utf8', timeout: 20000 })
+  assert.equal(r.status, 0, r.stderr)
+  return JSON.parse(r.stdout.trim().split('\n').pop())
+}
+
+test('E10: index.js sigue sin arrancar en QA con un número prohibido (ficticio, del ajustes.qa.json real)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'royal-cita-arranque-'))
+  const env = { ...process.env, ...BASE_QA, NUMERO_WHATSAPP: '15550000000', DATA_DIR: dir, AJUSTES_ARCHIVO: 'ajustes.qa.json', PORT: '0' }
+  const r = spawnSync(process.execPath, ['index.js'], { cwd: raiz, env, encoding: 'utf8', timeout: 20000 })
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /No arranco/)
+  assert.match(r.stderr, /PRODUCCIÓN/)
+  assert.ok(!fs.existsSync(path.join(dir, 'estado.json')), 'no tocó el volumen')
+})
+
+test('E11: el número del dueño (16823811576) está permitido en QA y deja un aviso claro en el arranque', () => {
+  const real = JSON.parse(fs.readFileSync(path.join(raiz, 'ajustes.qa.json'), 'utf8'))
+  assert.ok(!real.numerosProduccion.map(n => String(n).replace(/\D/g, '')).includes('16823811576'))
+  assert.equal(real.numeroDuenoAutorizadoQA, '16823811576')
+  assert.match(real._numerosProduccion, /2026-12-10/)
+  const r = entornoConAjustesQA('16823811576')
+  assert.deepEqual(r.fatales, [])
+  assert.ok(r.avisos.some(a => a.includes('QA vinculado al número de producción del dueño') && a.includes('2026-12-10')), JSON.stringify(r.avisos))
+  // cualquier otro número no deja ese aviso
+  assert.ok(!entornoConAjustesQA('15550000099').avisos.some(a => a.includes('número de producción del dueño')))
+})
+
+test('E12: si el número del dueño vuelve a estar en numerosProduccion, gana el bloqueo', () => {
+  const original = { lista: config.ajustes.numerosProduccion, dueno: config.ajustes.numeroDuenoAutorizadoQA }
+  config.ajustes.numerosProduccion = ['16823811576']
+  config.ajustes.numeroDuenoAutorizadoQA = '16823811576'
+  try {
+    const r = con({ NUMERO_WHATSAPP: '16823811576' }, () => ws.revisarEntorno())
+    assert.ok(r.fatales.some(f => f.includes('PRODUCCIÓN')))
+    assert.ok(!r.avisos.some(a => a.includes('número de producción del dueño')))
+  } finally {
+    config.ajustes.numerosProduccion = original.lista
+    config.ajustes.numeroDuenoAutorizadoQA = original.dueno
+  }
+})
+
+test('E13: las demás protecciones de QA siguen igual con el número del dueño', () => {
+  const r = (extra) => con({ NUMERO_WHATSAPP: '16823811576', ...extra }, () => ws.revisarEntorno())
+  assert.ok(r({ STRICT_TENANT_ROUTING: 'false' }).fatales.some(f => f.includes('STRICT_TENANT_ROUTING')))
+  assert.ok(r({ CRM_CLAVE: 'rsw_general' }).fatales.some(f => f.includes('CRM_CLAVE')))
+  assert.ok(r({ CALENDARIO_URL: 'https://script.google.com/x' }).avisos.some(a => a.includes('CALENDARIO_URL')))
+  assert.ok(r({ ROYAL_SALES_URL: 'http://royal-qa.example' }).fatales.some(f => f.includes('https')))
+})
