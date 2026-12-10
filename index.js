@@ -3,7 +3,7 @@ import { config, archivoAjustes } from './config.js'
 import { guardarYa, migrarWorkspaces } from './almacen.js'
 import { iniciarPanel } from './panel.js'
 import { iniciarWhatsApp } from './whatsapp.js'
-import { modoMultiTenant, listaWorkspaces, revisarConfiguracionWorkspaces, resolverWorkspaceMigracion, workspacePorDefecto } from './workspace.js'
+import { modoMultiTenant, listaWorkspaces, revisarConfiguracionWorkspaces, resolverWorkspaceMigracion, workspacePorDefecto, revisarEntorno, ruteoEstricto } from './workspace.js'
 import { revisarUsuariosPanel, purgarSesiones } from './sesiones.js'
 
 const faltan = []
@@ -12,8 +12,17 @@ if (!config.numeroWhatsApp) faltan.push('NUMERO_WHATSAPP')
 if (faltan.length) console.warn('⚠️ Faltan variables:', faltan.join(', '))
 if (!config.calendarioUrl) console.warn('ℹ️ Sin CALENDARIO_URL: las citas no se crean en Google Calendar ni llevan enlace de Meet.')
 
+// ---- barrera QA / producción: si algo no cuadra, el proceso NO arranca (ni WhatsApp ni panel) ----
+const entorno = revisarEntorno()
+for (const a of entorno.avisos) console.warn('⚠️ Entorno:', a)
+if (entorno.fatales.length) {
+  for (const f of entorno.fatales) console.error('⛔ Entorno:', f)
+  console.error('⛔ No arranco: corrige las variables de este servicio en Railway.')
+  process.exit(1)
+}
+
 // ---- aislamiento multi-tenant: revisión de configuración y migración única ----
-console.log(`Ajustes: ${archivoAjustes.split('/').pop()} · ${modoMultiTenant() ? 'multi-tenant' : 'una sola cuenta'} · workspaces: ${listaWorkspaces().map(w => w.id).join(', ') || '—'} · por defecto: ${workspacePorDefecto() || '—'}`)
+console.log(`Entorno: ${entorno.entorno}${ruteoEstricto() ? ' · ruteo estricto' : ''} · Ajustes: ${archivoAjustes.split('/').pop()} · ${modoMultiTenant() ? 'multi-tenant' : 'una sola cuenta'} · workspaces: ${listaWorkspaces().map(w => w.id).join(', ') || '—'} · por defecto: ${workspacePorDefecto() || '—'}`)
 for (const p of [...revisarConfiguracionWorkspaces(), ...revisarUsuariosPanel()]) console.warn('⚠️ Configuración:', p)
 const migrados = migrarWorkspaces(resolverWorkspaceMigracion)
 if (migrados.chats || migrados.items) console.log(`Migración de workspaces: ${migrados.chats} chats, ${migrados.items} envíos`)

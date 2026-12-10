@@ -187,10 +187,14 @@ Baileys no es la API oficial; WhatsApp puede bloquear números que usan automati
 - Cada envío lleva `Idempotency-Key` y, si configuras `royalWorkspaceId`, `X-Expected-Workspace`: Royal Sales IA rechaza la clave si es de otra empresa.
 - Panel: sesiones de 7 días (`PANEL_SESION_HORAS`, máx. 720), bloqueo tras 5 intentos fallidos, y usuarios por workspace con `PANEL_USUARIOS`.
 
-Variables para el servicio de **QA** en Railway (nunca las de Impact ni APC):
+**Servicio de QA:** la guía completa (variables, volumen propio, rama `dev/aislamiento-multitenant`, verificación en vivo) está en [`RAILWAY_QA.md`](RAILWAY_QA.md). Con `APP_ENV=qa` y `STRICT_TENANT_ROUTING=true` el bot se niega a arrancar si detecta configuración o números de producción.
+
+Variables mínimas para el servicio de **QA** en Railway (nunca las de Impact ni APC):
 
 | Variable | Valor |
 |---|---|
+| `APP_ENV` | `qa` |
+| `STRICT_TENANT_ROUTING` | `true` |
 | `AJUSTES_ARCHIVO` | `ajustes.qa.json` |
 | `CRM_CLAVE_QA_ALPHA` / `CRM_CLAVE_QA_BETA` | clave de integración de cada workspace QA |
 | `PANEL_USUARIOS` | `[{"usuario":"alpha","claveVariable":"PANEL_CLAVE_ALPHA","workspaces":["qa-alpha"]}]` |

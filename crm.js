@@ -17,7 +17,7 @@ import { nombreEstado, zonaPorId, hayZonas, ofertaPorId, numeroBonito } from './
 import {
   obtenerChat, crearOActualizarChat, colaCrm, encolarCrm, encolarCrmAlFrente, quitarDeColaCrm, actualizarEnColaCrm, moverAFallidos
 } from './almacen.js'
-import { claveDeWorkspace, modoMultiTenant, workspacePorId, nombreWorkspace } from './workspace.js'
+import { claveDeWorkspace, modoMultiTenant, workspacePorId, nombreWorkspace, ruteoEstricto } from './workspace.js'
 import { idPrivado } from './privado.js'
 
 const urlBase = () => (process.env.ROYAL_SALES_URL || '').trim().replace(/\/+$/, '')
@@ -171,6 +171,8 @@ async function enviarItem (item) {
     // el workspace del envío se copió al encolarlo; si el chat dice otro, algo lo alteró: no se manda
     if (item.workspaceId !== chat.workspaceId) return { fallido: 'workspace_no_coincide' }
     if (!workspacePorId(item.workspaceId)) return { fallido: 'workspace_desconocido' }
+    // en ruteo estricto nada sale sin que Royal Sales IA pueda confirmar el workspace de la clave
+    if (ruteoEstricto() && !workspacePorId(item.workspaceId).royalWorkspaceId) return { fallido: 'sin_royal_workspace_id' }
   }
   const clave = claveCrm(item.workspaceId)
   if (!clave) return { fallido: 'sin_clave_workspace' }
@@ -198,7 +200,14 @@ async function enviarItem (item) {
     ...(item.datos || {})
   }
   const r = await post('/api/website/leads/status', clave, cuerpo, opciones)
-  if (r.ok) return { ok: true, detalle: item.evento + (r.j.replayed ? ' (ya aplicado)' : '') }
+  if (r.ok) {
+    const detalle = item.evento + (r.j.replayed ? ' (ya aplicado)' : r.j.ignored ? ` (ignorado: ${r.j.ignored})` : '')
+    // la cita se canceló en Royal Sales IA (o ya estaba cancelada): el CRM no la revive; Tomás decide
+    const aviso = r.j.ignored === 'appointment_cancelled' && !r.j.replayed
+      ? `ℹ️ ${chat.nombreReal || chat.nombre || 'Un prospecto'} (${numeroBonito(chat.telefono || '')}) hizo "${item.evento}" sobre una cita que en Royal Sales IA está CANCELADA. No la reactivé; si hay que reagendar, hazlo a mano.`
+      : ''
+    return { ok: true, detalle, aviso }
+  }
   return { ok: false, status: r.status, error: r.j.error || ('HTTP ' + r.status) }
 }
 
@@ -220,6 +229,7 @@ export async function procesarColaCrm (avisar) {
       if (r.ok) {
         quitarDeColaCrm(item.id)
         if (!r.omitido) console.log(`CRM ✓ ${item.tipo} ${item.evento || ''} ${idPrivado(item.chatId)} ${r.detalle || ''}`)
+        if (r.aviso) await avisar?.(r.aviso).catch(() => {})
         continue
       }
       const chat = obtenerChat(item.chatId)

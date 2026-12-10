@@ -1,4 +1,10 @@
 {
+  "entorno": "qa",
+  "_entorno": "Marca de QA: este archivo solo carga con APP_ENV=qa, y APP_ENV=qa solo carga un archivo con esta marca.",
+  "numerosProduccion": [
+    "16823811576"
+  ],
+  "_numerosProduccion": "Números que QA nunca puede vincular (el de producción).",
   "_ayuda": "Edita este archivo desde GitHub. Horas en formato 24 h (13:00 = 1 PM). Las claves que empiezan con _ son solo explicaciones.",
   "zonaHoraria": "America/Chicago",
   "_zonaHoraria": "Tu hora (Texas). Las citas por Meet siempre se dan dentro de tu horario en esta hora.",
@@ -147,13 +153,13 @@
     {
       "id": "qa-alpha",
       "nombre": "Royal QA Alpha",
-      "royalWorkspaceId": "REEMPLAZAR_ID_FIRESTORE_QA_ALPHA",
+      "royalWorkspaceId": "DwnqrWtEgeG3QRpYytAT",
       "crmClaveVariable": "CRM_CLAVE_QA_ALPHA"
     },
     {
       "id": "qa-beta",
       "nombre": "Royal QA Beta",
-      "royalWorkspaceId": "REEMPLAZAR_ID_FIRESTORE_QA_BETA",
+      "royalWorkspaceId": "SlJNf9oInEJk7xBA91bF",
       "crmClaveVariable": "CRM_CLAVE_QA_BETA"
     }
   ],

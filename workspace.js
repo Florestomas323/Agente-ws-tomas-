@@ -22,6 +22,15 @@ import { listaZonas, zonaDesdeAnuncio } from './zonas.js'
 
 const texto = (v) => String(v ?? '').trim()
 
+/**
+ * STRICT_TENANT_ROUTING=true (obligatorio en QA): siempre multi-tenant, nunca CRM_CLAVE, y cada
+ * envío exige un royalWorkspaceId real para que Royal Sales IA confirme el workspace de la clave.
+ */
+export const ruteoEstricto = () => String(process.env.STRICT_TENANT_ROUTING || '').trim().toLowerCase() === 'true'
+
+/** Un royalWorkspaceId sin llenar (marcador de ajustes.qa.json) cuenta como vacío */
+const idReal = (v) => (/^REEMPLAZAR/i.test(texto(v)) ? '' : texto(v))
+
 /** Lista de workspaces configurados (nueva o derivada de la configuración antigua) */
 export function listaWorkspaces () {
   if (Array.isArray(ajustes.workspaces)) {
@@ -30,7 +39,7 @@ export function listaWorkspaces () {
       .map(w => ({
         id: texto(w.id),
         nombre: texto(w.nombre) || texto(w.id),
-        royalWorkspaceId: texto(w.royalWorkspaceId),
+        royalWorkspaceId: idReal(w.royalWorkspaceId),
         crmClaveVariable: texto(w.crmClaveVariable)
       }))
   }
@@ -48,7 +57,7 @@ export const workspacePorId = (id) => listaWorkspaces().find(w => w.id === id) |
  * cada workspace usa solo su propia clave.
  */
 export function modoMultiTenant () {
-  return listaZonas().length > 0 || listaWorkspaces().length > 1
+  return ruteoEstricto() || listaZonas().length > 0 || listaWorkspaces().length > 1
 }
 
 /** Workspace al que pertenece una zona */
@@ -119,7 +128,7 @@ export function revisarConfiguracionWorkspaces () {
     if (!w.crmClaveVariable) problemas.push(`workspace "${w.id}" sin crmClaveVariable`)
     else if (variables.has(w.crmClaveVariable)) problemas.push(`"${w.id}" y "${variables.get(w.crmClaveVariable)}" usan la misma variable de clave`)
     else variables.set(w.crmClaveVariable, w.id)
-    if (Array.isArray(ajustes.workspaces) && !w.royalWorkspaceId) problemas.push(`workspace "${w.id}" sin royalWorkspaceId (Royal Sales IA no podrá confirmar la clave)`)
+    if ((Array.isArray(ajustes.workspaces) || ruteoEstricto()) && !w.royalWorkspaceId) problemas.push(`workspace "${w.id}" sin royalWorkspaceId (Royal Sales IA no podrá confirmar la clave${ruteoEstricto() ? '; con STRICT_TENANT_ROUTING sus envíos van a fallidos' : ''})`)
   }
   const claves = new Map()
   for (const w of ws) {
@@ -154,6 +163,43 @@ export function resolverWorkspaceMigracion (chat) {
   const ws = chat.zona ? workspaceDeZona(zonaDe(chat.zona)) : workspacePorDefecto()
   if (workspacePorId(ws)) return { workspaceId: ws, fuente: chat.zona ? 'migracion:zona' : 'migracion:defecto' }
   return null
+}
+
+/**
+ * Barrera entre QA y producción. Devuelve errores FATALES (el proceso no arranca) y avisos.
+ *  - APP_ENV=qa exige ajustes con "entorno": "qa", STRICT_TENANT_ROUTING=true y claves cuyo
+ *    nombre de variable diga QA (nunca CRM_CLAVE_IMPACT, CRM_CLAVE_APC…).
+ *  - Fuera de QA, unos ajustes marcados "entorno": "qa" no se cargan (evita QA en producción).
+ */
+export function revisarEntorno () {
+  const fatales = []
+  const avisos = []
+  const appEnv = texto(process.env.APP_ENV).toLowerCase()
+  const entornoAjustes = texto(ajustes.entorno).toLowerCase()
+  if (appEnv === 'qa') {
+    if (entornoAjustes !== 'qa') fatales.push('APP_ENV=qa pero los ajustes no dicen "entorno": "qa" (¿AJUSTES_ARCHIVO=ajustes.qa.json?)')
+    if (!ruteoEstricto()) fatales.push('APP_ENV=qa exige STRICT_TENANT_ROUTING=true')
+    if (!Array.isArray(ajustes.workspaces) || !ajustes.workspaces.length) fatales.push('APP_ENV=qa exige "workspaces" en los ajustes')
+    for (const w of listaWorkspaces()) {
+      if (!/QA/i.test(w.crmClaveVariable)) fatales.push(`workspace "${w.id}" usa la variable ${w.crmClaveVariable || '(vacía)'}: en QA solo se permiten variables con "QA" en el nombre`)
+    }
+    if (texto(process.env.CRM_CLAVE)) fatales.push('APP_ENV=qa: borra CRM_CLAVE (clave general) de este servicio')
+    // vincular el número de producción a QA pondría a dos bots a contestar a los mismos clientes
+    const numero = texto(process.env.NUMERO_WHATSAPP).replace(/\D/g, '')
+    const prohibidos = (Array.isArray(ajustes.numerosProduccion) ? ajustes.numerosProduccion : []).map(n => String(n).replace(/\D/g, ''))
+    if (!numero) fatales.push('APP_ENV=qa exige NUMERO_WHATSAPP (un número de prueba)')
+    else if (prohibidos.includes(numero)) fatales.push('NUMERO_WHATSAPP es el número de PRODUCCIÓN: QA necesita un número de prueba')
+    if (texto(process.env.CALENDARIO_URL)) avisos.push('CALENDARIO_URL está definida: asegúrate de que sea un calendario de prueba, no el de producción')
+    const url = texto(process.env.ROYAL_SALES_URL)
+    let host = ''
+    try { host = new URL(url).hostname } catch {}
+    if (!host) avisos.push('ROYAL_SALES_URL vacía o inválida: el CRM queda apagado')
+    else if (/^(www\.|app\.)?royalsalesia\.com$|^royal-sales-ia\.vercel\.app$/.test(host)) avisos.push(`ROYAL_SALES_URL apunta a producción (${host}): ahí todavía no están las protecciones de servidor de la Fase 1; usa la URL de vista previa de la rama dev`)
+    if (url && !url.startsWith('https://')) fatales.push('ROYAL_SALES_URL debe ser https://')
+  } else if (entornoAjustes === 'qa') {
+    fatales.push(`los ajustes son de QA ("entorno": "qa") pero APP_ENV es "${appEnv || 'sin definir'}": este servicio no arranca con ajustes de QA`)
+  }
+  return { entorno: appEnv || 'produccion', fatales, avisos }
 }
 
 /** Nombre legible (para avisos y panel) */
