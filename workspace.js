@@ -189,6 +189,12 @@ export function revisarEntorno () {
     const prohibidos = (Array.isArray(ajustes.numerosProduccion) ? ajustes.numerosProduccion : []).map(n => String(n).replace(/\D/g, ''))
     if (!numero) fatales.push('APP_ENV=qa exige NUMERO_WHATSAPP (un número de prueba)')
     else if (prohibidos.includes(numero)) fatales.push('NUMERO_WHATSAPP es el número de PRODUCCIÓN: QA necesita un número de prueba')
+    else if (numero === texto(ajustes.numeroDuenoAutorizadoQA).replace(/\D/g, '')) {
+      // decisión del dueño (2026-12-10): su número no está en producción y se usa en QA
+      avisos.push(`QA vinculado al número de producción del dueño (+${numero}) por decisión del dueño del 2026-12-10. ` +
+        'Todo cliente que escriba a este número entra a Royal QA (no a Impact ni a APC). Si producción vuelve a este número, ' +
+        'ponlo otra vez en numerosProduccion de ajustes.qa.json.')
+    }
     if (texto(process.env.CALENDARIO_URL)) avisos.push('CALENDARIO_URL está definida: asegúrate de que sea un calendario de prueba, no el de producción')
     const url = texto(process.env.ROYAL_SALES_URL)
     let host = ''
