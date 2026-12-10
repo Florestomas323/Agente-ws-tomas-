@@ -60,22 +60,43 @@ function sesionDe (req) { return leerSesion(tokenDe(req)) }
 const ipDe = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '?'
 
 /**
+ * Hosts propios del panel. Detrás del proxy de Railway, el Host que ve Node puede no ser el
+ * dominio público, así que también cuentan X-Forwarded-Host, RAILWAY_PUBLIC_DOMAIN (Railway la
+ * pone sola) y PANEL_ORIGEN (opcional, p. ej. https://royal-cita-ia-qa-production.up.railway.app).
+ */
+function hostsPropios (req) {
+  const hosts = [req.headers.host, req.headers['x-forwarded-host'], process.env.RAILWAY_PUBLIC_DOMAIN]
+  try { if (process.env.PANEL_ORIGEN) hosts.push(new URL(process.env.PANEL_ORIGEN).host) } catch {}
+  return hosts.filter(Boolean).map(h => String(h).split(',')[0].trim().toLowerCase())
+}
+
+/**
  * Protección CSRF para POST: el cuerpo de la API debe ser JSON (un formulario de otro sitio no
  * puede mandarlo sin preflight) y, si el navegador manda Origin, debe ser este mismo sitio.
+ *  - Se compara el HOST (Railway termina TLS: Node ve http aunque el navegador use https). Si el
+ *    proxy dice el esquema (X-Forwarded-Proto), el del Origin tiene que coincidir.
+ *  - Origin "null": algunos navegadores lo mandan en POST del mismo sitio. Solo se acepta si el
+ *    navegador además confirma Sec-Fetch-Site: same-origin (una página ajena no puede fingirlo);
+ *    un iframe aislado o un sitio ajeno con Origin null sigue rechazado.
+ *  - Sin Origin (clientes que no son navegador): como antes, se acepta.
  */
 function mismoOrigen (req) {
-  const origen = req.headers.origin
+  const origen = String(req.headers.origin || '').trim()
   if (!origen) return true
-  let host = ''
-  try { host = new URL(origen).host } catch { return false }
-  const propios = [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean).map(h => String(h).split(',')[0].trim())
-  return propios.includes(host)
+  if (origen === 'null') return String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'same-origin'
+  let url
+  try { url = new URL(origen) } catch { return false }
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase()
+  if (proto && url.protocol !== proto + ':') return false
+  return hostsPropios(req).includes(url.host.toLowerCase())
 }
 
 const SEGURIDAD = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
+  // same-origin (no no-referrer): con no-referrer los navegadores mandan Origin: null en los POST
+  // y el inicio de sesión se rechazaba. same-origin sigue sin mandar nada a otros sitios.
+  'Referrer-Policy': 'same-origin',
   'Strict-Transport-Security': 'max-age=31536000',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
 }
