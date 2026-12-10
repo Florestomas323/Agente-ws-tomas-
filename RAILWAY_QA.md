@@ -2,7 +2,8 @@
 
 > **Estado: configuración lista, servicio NO creado.** Nada de esto se ha desplegado.
 > Solo Royal QA Alpha y Royal QA Beta. Nunca Impact Enterprises ni APC Millenium.
-> El servicio de producción (rama `main`, su volumen y su número +1 682-381-1576) no se toca.
+> El servicio de producción (rama `main` y su volumen) no se toca.
+> **Número:** por decisión del dueño del 2026-12-10, QA usa su número +1 682-381-1576 (hoy no está en producción). El log de arranque lo avisa. Si producción vuelve a ese número, hay que volver a bloquearlo en `numerosProduccion` de `ajustes.qa.json`.
 
 ## Qué protege el propio código
 
@@ -13,7 +14,8 @@ Al arrancar, `index.js` revisa el entorno y **se apaga solo** (sin abrir WhatsAp
 | `APP_ENV=qa` y los ajustes no dicen `"entorno": "qa"` | No arranca |
 | `APP_ENV=qa` sin `STRICT_TENANT_ROUTING=true` | No arranca |
 | `APP_ENV=qa` y existe `CRM_CLAVE` (clave general) | No arranca |
-| `APP_ENV=qa` y `NUMERO_WHATSAPP` es el de producción (`numerosProduccion` en `ajustes.qa.json`) o está vacío | No arranca |
+| `APP_ENV=qa` y `NUMERO_WHATSAPP` está en `numerosProduccion` de `ajustes.qa.json`, o está vacío | No arranca |
+| `APP_ENV=qa` y `NUMERO_WHATSAPP` es el del dueño (`numeroDuenoAutorizadoQA`) | Arranca con aviso en el log |
 | `APP_ENV=qa` y un workspace usa una variable de clave sin "QA" en el nombre (p. ej. `CRM_CLAVE_IMPACT`) | No arranca |
 | `ROYAL_SALES_URL` sin `https://` en QA | No arranca |
 | Servicio sin `APP_ENV=qa` cargando `ajustes.qa.json` | No arranca (evita QA dentro de producción) |
@@ -33,7 +35,7 @@ DATA_DIR=/data
 ROYAL_SALES_URL=https://royal-sales-ia-git-dev-ci-ba2cf3-tomas-flores-projects-b0f2cc46.vercel.app
 CRM_CLAVE_QA_ALPHA=<clave rsw_… de Royal QA Alpha (Integraciones → Sitio web)>
 CRM_CLAVE_QA_BETA=<clave rsw_… de Royal QA Beta — BLOQUEADA hasta su Paso 4>
-NUMERO_WHATSAPP=<número de PRUEBA, con 1 adelante, sin signos>
+NUMERO_WHATSAPP=16823811576
 NUMERO_AVISOS=
 ANTHROPIC_API_KEY=<clave de Anthropic para QA>
 PANEL_CLAVE=<clave del dueño para el panel QA, 12+ caracteres>
@@ -67,13 +69,14 @@ Mientras Beta tenga el marcador, sus envíos van a Envíos fallidos con motivo `
 7. **Deploy.** En **Deployments → View logs** debe aparecer:
    `Entorno: qa · ruteo estricto · Ajustes: ajustes.qa.json · multi-tenant · workspaces: qa-alpha, qa-beta · por defecto: qa-alpha`
    Si aparece `⛔ No arranco`, la línea anterior dice qué variable corregir.
-8. Abrir el dominio del panel QA, entrar como dueño y vincular el **número de prueba** (nunca el de producción).
+8. Antes de vincular: comprobar que el servicio de **producción** no tenga ese número vinculado (Railway → producción → panel → WhatsApp). Si lo tiene, desvincularlo allí o apagar producción: dos bots en el mismo número contestan dos veces.
+9. Abrir el dominio del panel QA, entrar como dueño y vincular el número +1 682-381-1576.
 
 ## Verificación en vivo (cuando todo lo anterior esté)
 
 | Paso | Cómo | Esperado |
 | --- | --- | --- |
-| V1 | Desde otro teléfono, escribir al número de prueba ("Hola, quiero información") | Prospecto nuevo en Royal QA Alpha (workspace por defecto), nada en Beta |
+| V1 | Desde otro teléfono, escribir al número de QA ("Hola, quiero información") | Prospecto nuevo en Royal QA Alpha (workspace por defecto), nada en Beta |
 | V2 | Seguir la conversación hasta agendar, confirmar, reprogramar y cancelar | En Alpha: cita creada, confirmada, la anterior cancelada, etapa vuelve a Seguimiento |
 | V3 | En el chat decir "vivo en Atlanta, Georgia 30303" | Sigue en Alpha; te llega el aviso de territorio de otro workspace |
 | V4 | Panel QA como `alpha` | Solo ve chats de Alpha; los de Beta responden "no encontrado" |
