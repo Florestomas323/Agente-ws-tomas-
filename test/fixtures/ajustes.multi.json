@@ -1,4 +1,5 @@
 {
+  "entorno": "qa",
   "_ayuda": "Edita este archivo desde GitHub. Horas en formato 24 h (13:00 = 1 PM). Las claves que empiezan con _ son solo explicaciones.",
   "zonaHoraria": "America/Chicago",
   "_zonaHoraria": "Tu hora (Texas). Las citas por Meet siempre se dan dentro de tu horario en esta hora.",
@@ -169,5 +170,8 @@
   "anunciosPorWorkspace": {
     "120000000000099": "qa-beta"
   },
-  "simularEscritura": false
+  "simularEscritura": false,
+  "numerosProduccion": [
+    "15559990000"
+  ]
 }
