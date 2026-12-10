@@ -2,9 +2,11 @@
   "entorno": "qa",
   "_entorno": "Marca de QA: este archivo solo carga con APP_ENV=qa, y APP_ENV=qa solo carga un archivo con esta marca.",
   "numerosProduccion": [
-    "16823811576"
+    "15550000000"
   ],
-  "_numerosProduccion": "Números que QA nunca puede vincular (el de producción).",
+  "_numerosProduccion": "Números que QA nunca puede vincular: si NUMERO_WHATSAPP es uno de estos, QA no arranca. 15550000000 es solo un ejemplo ficticio. El número del dueño (16823811576) NO está aquí por decisión suya del 2026-12-10: hoy no está en producción y se usa en QA. Si producción vuelve a ese número, hay que volver a ponerlo en esta lista y quitarlo de numeroDuenoAutorizadoQA.",
+  "numeroDuenoAutorizadoQA": "16823811576",
+  "_numeroDuenoAutorizadoQA": "Número del dueño autorizado en QA (decisión del 2026-12-10). Solo sirve para dejar un aviso claro en el log de arranque; no relaja ninguna otra protección. Si el número también está en numerosProduccion, gana el bloqueo.",
   "_ayuda": "Edita este archivo desde GitHub. Horas en formato 24 h (13:00 = 1 PM). Las claves que empiezan con _ son solo explicaciones.",
   "zonaHoraria": "America/Chicago",
   "_zonaHoraria": "Tu hora (Texas). Las citas por Meet siempre se dan dentro de tu horario en esta hora.",
