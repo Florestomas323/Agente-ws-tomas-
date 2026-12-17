@@ -398,7 +398,7 @@ export function crearManejador (io) {
     const anuncio = datosDeAnuncio(msg.message)
     let chat = obtenerChat(jid)
     // 'append' solo continúa chats que ya atendemos o trae un anuncio: nunca convierte chats viejos en prospectos
-    if (tipoUpsert === 'append' && !anuncio.esAnuncio && !(chat && ['prospecto', 'pausado'].includes(chat.estado))) return
+    if (tipoUpsert === 'append' && !anuncio.esAnuncio && !(chat && ['prospecto', 'pausado'].includes(chat.estado)) && !(tieneFraseClave(texto) && Date.now() - cuando < 15 * 60_000)) return
     let nuevoProspecto = false
     const base = { nombre: msg.pushName || chat?.nombre || '', telefono: telefono || chat?.telefono || '' }
 
