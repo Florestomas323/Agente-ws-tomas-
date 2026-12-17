@@ -55,3 +55,34 @@ export function claveDePeticion (req) {
   const auth = texto(req?.headers?.authorization)
   return /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '').trim() : ''
 }
+
+/**
+ * ¿Este workspace puede ver el QR de vinculación de ESTE servicio?
+ * Cada servicio bot tiene UNA sesión de WhatsApp (un número). El QR da acceso
+ * total a ese número, así que solo lo ve el workspace dueño del número,
+ * declarado en ajustes como `vinculacionWorkspaceId` (id interno del bot) o
+ * en la variable QR_WORKSPACE_ID. Sin declaración = nadie (falla cerrado):
+ * en un servicio compartido, la clave de otro workspace nunca abre el QR.
+ */
+export function puedeVerVinculacion (workspace, env = process.env, ajustes = {}) {
+  const dueno = texto(env.QR_WORKSPACE_ID) || texto(ajustes?.vinculacionWorkspaceId)
+  return Boolean(dueno) && texto(workspace?.id) === dueno
+}
+
+/**
+ * Respuesta de vinculación para Royal (servidor a servidor).
+ * Conectado: nunca QR ni código. Sin conectar: QR actual (data URL que ya
+ * genera whatsapp.js en estadoWA.qrImagen, rota solo) y código alternativo.
+ * Sin permiso: solo estado, sin QR.
+ */
+export function respuestaVinculacion (estadoWA = {}, permitido = false) {
+  const conectado = Boolean(estadoWA.conectado)
+  return {
+    conectado,
+    numeroUltimos4: conectado && estadoWA.numero ? String(estadoWA.numero).slice(-4) : '',
+    desde: conectado ? (estadoWA.desde ?? null) : null,
+    qr: !conectado && permitido ? texto(estadoWA.qrImagen) : '',
+    codigo: !conectado && permitido ? texto(estadoWA.codigoVinculacion) : '',
+    consultadoEn: new Date().toISOString()
+  }
+}
