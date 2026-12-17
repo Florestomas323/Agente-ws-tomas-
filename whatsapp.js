@@ -115,8 +115,8 @@ export async function iniciarWhatsApp () {
     logger,
     auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
     browser: Browsers.macOS('Chrome'),
-    markOnlineOnConnect: false, // así tu teléfono sigue recibiendo notificaciones
-    syncFullHistory: false,
+    markOnlineOnConnect: true, // así tu teléfono sigue recibiendo notificaciones
+    syncFullHistory: true, shouldSyncHistoryMessage: () => true,
     generateHighQualityLinkPreview: false, getMessage: async (key) => mensajesRecientes.get(key?.id)
   })
   const actual = sock
@@ -173,7 +173,7 @@ export async function iniciarWhatsApp () {
     }
   })
 
-  actual.ev.on('messaging-history.set', ({ chats }) => manejador.historialInicial(chats))
+  actual.ev.on('messages.update', (u) => console.log('[EVENTO] messages.update ' + u.length)); actual.ev.on('chats.upsert', (c) => console.log('[EVENTO] chats.upsert ' + c.length)); actual.ev.on('messaging-history.set', ({ chats }) => manejador.historialInicial(chats))
 
   actual.ev.on('messages.upsert', async ({ messages, type }) => {
     for (const msg of messages) {
