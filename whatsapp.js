@@ -25,7 +25,7 @@ export const estadoWA = {
   desde: null
 }
 
-let sock = null
+let sock = null ;const mensajesRecientes = new Map() // id -> mensaje, para getMessage (reintentos de descifrado de Baileys)
 const idsDelBot = new Set()
 let gruposPorNombre = new Map() // nombre normalizado del grupo → jid
 const gruposNoEncontrados = new Set()
@@ -117,7 +117,7 @@ export async function iniciarWhatsApp () {
     browser: Browsers.macOS('Chrome'),
     markOnlineOnConnect: false, // así tu teléfono sigue recibiendo notificaciones
     syncFullHistory: false,
-    generateHighQualityLinkPreview: false
+    generateHighQualityLinkPreview: false, getMessage: async (key) => mensajesRecientes.get(key?.id)
   })
   const actual = sock
   let codigoPedido = false
@@ -177,7 +177,7 @@ export async function iniciarWhatsApp () {
 
   actual.ev.on('messages.upsert', async ({ messages, type }) => {
     for (const msg of messages) {
-      try { await manejador.procesar(msg, type) } catch (e) { console.error('Error procesando mensaje', e) }
+      if (msg.key?.id && msg.message) mensajesRecientes.set(msg.key.id, msg.message); console.log('[UPSERT] tipo=' + type + ' chat=' + idPrivado(msg.key?.remoteJid || '') + ' sufijo=' + ((msg.key?.remoteJid || '').split('@')[1] || '-') + ' alt=' + ((msg.key?.remoteJidAlt || '').split('@')[1] || '-') + ' fromMe=' + Boolean(msg.key?.fromMe) + ' stub=' + (msg.messageStubType || '-') + ' contenido=' + (msg.message ? Object.keys(msg.message).join(',') : 'SIN_MENSAJE')); try { await manejador.procesar(msg, type) } catch (e) { console.error('Error procesando mensaje', e) }
     }
   })
 }
