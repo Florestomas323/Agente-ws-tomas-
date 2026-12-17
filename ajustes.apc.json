@@ -1,0 +1,59 @@
+{
+  "entorno": "apc",
+  "modoRespuesta": "campanas",
+  "frasesClave": [
+    "quiero mi sombrero",
+    "quiero el sombrero",
+    "quiero el sombrero gratis",
+    "sombrero gratis",
+    "mi sombrero gratis",
+    "quiero participar",
+    "quiero la promo",
+    "quiero la promoción",
+    "quiero la promocion",
+    "quiero mi premio",
+    "quiero el premio",
+    "vengo por el sombrero",
+    "vengo por la promo",
+    "vengo por el anuncio",
+    "vi el anuncio",
+    "vi la publicidad",
+    "información del sombrero",
+    "informacion del sombrero"
+  ],
+  "horarioAtencion": { "desde": 8, "hasta": 21 },
+  "esperaSegundos": 10,
+  "maxMensajesPorHora": 30,
+  "avisarA": ["16783143118"],
+  "avisarGrupo": "apc Millenium group",
+  "crmClaveVariableSinZona": "CRM_CLAVE_APC",
+  "numerosAutorizados": ["16783143118"],
+  "equipo": [
+    { "nombre": "Carlos Aguirre", "telefono": "16783143118", "atiende": "Georgia y Luisiana" }
+  ],
+  "ofertas": [
+    { "producto": "sombrero", "zonas": ["georgia", "luisiana"] }
+  ],
+  "reglas": [
+    "Llama a la persona por su nombre solo al saludar al inicio de la conversación. Después no lo repitas.",
+    "Haz hasta 4 intentos de agendar la cita presencial (día y hora, u hora si ya dio el día) antes de ofrecer la llamada o la visita sin hora fija. Si después de los 4 intentos no da día ni hora, ofrécele que le llamen o que pase sin hora fija.",
+    "Nunca des precios por WhatsApp: ni de productos, ni de consultas, ni de estudios, ni rangos ni estimados. Si preguntan el precio, di que el precio se lo dan en persona el día de su cita, sin costo ni compromiso, porque depende de lo que necesite cada persona."
+  ],
+  "sinCobertura": "En este momento todavía no tenemos cobertura en tu zona, pero tomo tus datos y en cuanto abramos cerca de ti te avisamos.",
+  "zonas": {
+    "georgia": {
+      "nombre": "Georgia",
+      "encargado": "Carlos Aguirre",
+      "telefono": "16783143118",
+      "crmClaveVariable": "CRM_CLAVE_APC",
+      "ciudades": ["atlanta", "norcross", "marietta", "smyrna", "duluth", "lawrenceville", "sandy springs", "roswell", "alpharetta", "kennesaw", "decatur", "forest park", "college park", "east point", "saint george", "gainesville", "buford", "cumming", "woodstock", "canton", "acworth", "dallas", "hiram", "powder springs", "mableton", "austell", "lithia springs", "douglasville", "carrollton", "newnan", "peachtree city", "fayetteville", "jonesboro", "mcdonough", "stockbridge", "conyers", "covington", "snellville", "loganville", "winder", "athens", "augusta", "savannah", "macon", "columbus", "valdosta", "albany", "rome", "dalton", "cartersville"]
+    },
+    "luisiana": {
+      "nombre": "Luisiana",
+      "encargado": "Carlos Aguirre",
+      "telefono": "16783143118",
+      "crmClaveVariable": "CRM_CLAVE_APC",
+      "ciudades": ["new orleans", "nueva orleans", "baton rouge", "shreveport", "lafayette", "lake charles", "kenner", "metairie", "bossier city", "monroe", "alexandria", "houma", "slidell", "gretna", "harvey", "marrero", "terrytown", "westwego", "chalmette", "gonzales", "prairieville", "denham springs", "hammond", "covington", "mandeville", "ruston", "natchitoches"]
+    }
+  }
+}
