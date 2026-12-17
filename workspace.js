@@ -40,7 +40,8 @@ export function listaWorkspaces () {
         id: texto(w.id),
         nombre: texto(w.nombre) || texto(w.id),
         royalWorkspaceId: idReal(w.royalWorkspaceId),
-        crmClaveVariable: texto(w.crmClaveVariable)
+        crmClaveVariable: texto(w.crmClaveVariable),
+        servicioClaveVariable: texto(w.servicioClaveVariable)
       }))
   }
   // configuración antigua: un workspace por cada variable de clave distinta

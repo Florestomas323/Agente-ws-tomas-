@@ -17,7 +17,8 @@ import {
   verificarCredencial, crearSesion, leerSesion, cerrarSesion, puedeIntentar, registrarFallo, limpiarFallos,
   esDueno, puedeVerWorkspace, horasSesion
 } from './sesiones.js'
-import { nombreWorkspace } from './workspace.js'
+import { nombreWorkspace, listaWorkspaces } from './workspace.js'
+import { resolverWorkspacePorClaveServicio, claveDePeticion } from './servicio.js'
 import { procesarColaCrm } from './crm.js'
 import { ICONO_180, ICONO_192, ICONO_512 } from './icono.js'
 import { listaZonas, zonaPorId, nombreEstado, ofertaPorId } from './zonas.js'
@@ -266,6 +267,51 @@ export function iniciarPanel () {
         cerrarSesion(tokenDe(req))
         if (s) registrarAuditoria(s.usuario, 'salida', {})
         return ir('/', { 'Set-Cookie': borrarCookies })
+      }
+
+      // ---- API de servicio (Royal Sales IA, servidor a servidor, solo lectura) ----
+      // La clave resuelve el workspace; la petición nunca lo elige. Sin QR ni código
+      // de vinculación: eso sigue siendo solo del dueño en el panel (Fase 3).
+      if (url.pathname.startsWith('/api/servicio/')) {
+        if (req.method !== 'GET') return json({ error: 'solo_lectura' }, 405)
+        const ws = resolverWorkspacePorClaveServicio(claveDePeticion(req), listaWorkspaces())
+        if (!ws) return json({ error: 'clave_invalida' }, 401)
+        const esMio = (workspaceId) => workspaceId === ws.id
+        if (url.pathname === '/api/servicio/estado') {
+          const chats = listarChats().filter(visible).filter(c => esMio(c.workspaceId))
+          const citas = listarCitas().filter(c => esMio(c.workspaceId || obtenerChat(c.chatId)?.workspaceId))
+          return json({
+            workspace: { id: ws.id, nombre: ws.nombre },
+            wa: {
+              conectado: estadoWA.conectado,
+              numeroUltimos4: estadoWA.numero ? String(estadoWA.numero).slice(-4) : '',
+              desde: estadoWA.desde
+            },
+            botActivo: botActivo(),
+            consultadoEn: new Date().toISOString(),
+            resumen: {
+              chats: chats.length,
+              teToca: chats.filter(c => c.estado === 'humano' || (c.estado === 'conocido' && c.pideInfo)).length,
+              citasAgendadas: citas.filter(c => c.estado === 'agendada').length
+            }
+          })
+        }
+        if (url.pathname === '/api/servicio/chats') {
+          return json({ chats: listarChats().filter(visible).filter(c => esMio(c.workspaceId)).slice(0, 200).map(resumenChat) })
+        }
+        if (url.pathname === '/api/servicio/chat') {
+          const c = obtenerChat(url.searchParams.get('id'))
+          // chat de otro workspace = "no existe", igual que en el panel
+          if (!c || !esMio(c.workspaceId)) return json({ error: 'no_encontrado' }, 404)
+          return json({
+            chat: { ...resumenChat(c), historial: c.historial },
+            citas: listarCitas().filter(x => x.chatId === c.id)
+          })
+        }
+        if (url.pathname === '/api/servicio/citas') {
+          return json({ citas: listarCitas().filter(c => esMio(c.workspaceId || obtenerChat(c.chatId)?.workspaceId)) })
+        }
+        return json({ error: 'no_existe' }, 404)
       }
 
       const sesion = sesionDe(req)
