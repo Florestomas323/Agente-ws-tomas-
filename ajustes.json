@@ -102,8 +102,8 @@
       ],
       "zonaHoraria": "America/New_York",
       "atiende": "Carlos Aguirre",
-      "avisarA": [],
-      "avisarGrupo": "APC Millenium",
+      "avisarA": ["16783143118"],
+      "avisarGrupo": "apc Millenium group",
       "crmClaveVariable": "CRM_CLAVE_APC",
       "invitados": [
         "apcmilleniumsion@gmail.com"
@@ -123,8 +123,8 @@
       ],
       "zonaHoraria": "America/Chicago",
       "atiende": "Carlos Aguirre",
-      "avisarA": [],
-      "avisarGrupo": "APC Millenium",
+      "avisarA": ["16783143118"],
+      "avisarGrupo": "apc Millenium group",
       "crmClaveVariable": "CRM_CLAVE_APC",
       "invitados": [
         "apcmilleniumsion@gmail.com"
