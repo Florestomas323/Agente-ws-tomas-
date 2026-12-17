@@ -18,7 +18,7 @@ import {
   esDueno, puedeVerWorkspace, horasSesion
 } from './sesiones.js'
 import { nombreWorkspace, listaWorkspaces } from './workspace.js'
-import { resolverWorkspacePorClaveServicio, claveDePeticion } from './servicio.js'
+import { resolverWorkspacePorClaveServicio, claveDePeticion, puedeVerVinculacion, respuestaVinculacion } from './servicio.js'
 import { procesarColaCrm } from './crm.js'
 import { ICONO_180, ICONO_192, ICONO_512 } from './icono.js'
 import { listaZonas, zonaPorId, nombreEstado, ofertaPorId } from './zonas.js'
@@ -277,6 +277,7 @@ export function iniciarPanel () {
         const ws = resolverWorkspacePorClaveServicio(claveDePeticion(req), listaWorkspaces())
         if (!ws) return json({ error: 'clave_invalida' }, 401)
         const esMio = (workspaceId) => workspaceId === ws.id
+        if (url.pathname === '/api/servicio/vinculacion') { res.setHeader('Cache-Control', 'no-store, private'); return json(respuestaVinculacion(estadoWA, puedeVerVinculacion(ws))) }
         if (url.pathname === '/api/servicio/estado') {
           const chats = listarChats().filter(visible).filter(c => esMio(c.workspaceId))
           const citas = listarCitas().filter(c => esMio(c.workspaceId || obtenerChat(c.chatId)?.workspaceId))
