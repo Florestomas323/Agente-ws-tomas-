@@ -24,7 +24,7 @@ function desenvolver (m) {
   let c = m
   for (let i = 0; i < 5 && c; i++) {
     const dentro = c.ephemeralMessage?.message || c.viewOnceMessage?.message || c.viewOnceMessageV2?.message ||
-      c.viewOnceMessageV2Extension?.message || c.documentWithCaptionMessage?.message || c.editedMessage?.message
+      c.viewOnceMessageV2Extension?.message || c.documentWithCaptionMessage?.message || c.editedMessage?.message || c.deviceSentMessage?.message
     if (!dentro) break
     c = dentro
   }
@@ -363,12 +363,12 @@ export function crearManejador (io) {
   /** Procesa un mensaje de messages.upsert ('notify' = nuevo; 'append' = llegó mientras estabas desconectado u otro dispositivo) */
   async function procesar (msg, tipoUpsert) {
     const jid = msg.key?.remoteJid
-    if (esGrupoOEspecial(jid) || !msg.message) return
+    if (esGrupoOEspecial(jid) || !msg.message) { console.log('[DECISION] ignorado grupo/especial/sin-mensaje ' + idPrivado(jid || '')); return }
     let texto = leerContenido(msg.message)
-    if (texto == null) return
+    if (texto == null) { console.log('[DECISION] ignorado sin-texto-legible ' + idPrivado(jid) + ' contenido=' + Object.keys(msg.message).join(',')); return }
     if (tipoUpsert !== 'notify' && tipoUpsert !== 'append') return
     // WhatsApp puede reenviar el mismo mensaje al reconectar: cada uno se procesa una sola vez
-    if (yaProcesado(msg.key.id)) return
+    if (yaProcesado(msg.key.id)) { console.log('[DECISION] ignorado ya-procesado ' + idPrivado(jid)); return }
     const segundos = Number(msg.messageTimestamp || 0)
     const cuando = segundos ? Math.min(segundos * 1000, Date.now()) : Date.now()
 
@@ -398,7 +398,7 @@ export function crearManejador (io) {
     const anuncio = datosDeAnuncio(msg.message)
     let chat = obtenerChat(jid)
     // 'append' solo continúa chats que ya atendemos o trae un anuncio: nunca convierte chats viejos en prospectos
-    if (tipoUpsert === 'append' && !anuncio.esAnuncio && !(chat && ['prospecto', 'pausado'].includes(chat.estado)) && !(tieneFraseClave(texto) && Date.now() - cuando < 15 * 60_000)) return
+    if (tipoUpsert === 'append' && !anuncio.esAnuncio && !(chat && ['prospecto', 'pausado'].includes(chat.estado)) && !(tieneFraseClave(texto) && Date.now() - cuando < 15 * 60_000)) { console.log('[DECISION] ignorado append estado=' + (chat?.estado || 'sin-chat') + ' frase=' + tieneFraseClave(texto) + ' ' + idPrivado(jid)); return } console.log('[DECISION] procesando tipo=' + tipoUpsert + ' estado=' + (chat?.estado || 'nuevo') + ' frase=' + tieneFraseClave(texto) + ' anuncio=' + anuncio.esAnuncio + ' ' + idPrivado(jid))
     let nuevoProspecto = false
     const base = { nombre: msg.pushName || chat?.nombre || '', telefono: telefono || chat?.telefono || '' }
 
