@@ -14,7 +14,7 @@ import { transcribirAudio } from './audio.js'
 import { idPrivado } from './privado.js'
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'warn' })
-const carpetaSesion = path.join(config.carpetaDatos, 'sesion-whatsapp')
+const carpetaSesion = path.join(config.carpetaDatos, 'sesion-whatsapp'); function respaldarSesion () { try { if (!fs.existsSync(carpetaSesion)) return ''; const destino = carpetaSesion + '-respaldo-' + new Date().toISOString().replace(/[:.]/g, '-'); fs.renameSync(carpetaSesion, destino); return destino } catch (e) { console.error('No pude respaldar la sesión:', e.message); return '' } } async function avisarDesconexion (codigo) { const url = process.env.ALERT_WEBHOOK_URL; if (!url) return; try { await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'WhatsApp desconectado (' + (codigo || 'sin código') + ') en royal-cita-ia-qa. Revisa el panel para revincular si hace falta.', codigo, numero: estadoWA.numero, fecha: new Date().toISOString() }) }) } catch (e) { console.error('No pude enviar alerta webhook:', e.message) } }
 
 export const estadoWA = {
   conectado: false,
@@ -164,11 +164,11 @@ export async function iniciarWhatsApp () {
       estadoWA.ultimoError = `Conexión cerrada (${codigo || lastDisconnect?.error?.message || 'sin código'})`
       console.log(estadoWA.ultimoError)
       if (codigo === DisconnectReason.loggedOut) {
-        console.log('Sesión cerrada desde el teléfono. Borro la sesión para volver a vincular.')
-        fs.rmSync(carpetaSesion, { recursive: true, force: true })
+        console.log('Sesión cerrada (401). Respaldo la sesión en', respaldarSesion() || '(sin respaldo)', 'para poder restaurarla; no se borra.')
+        /* sesión respaldada arriba; no se borra */
       }
       reintentos++
-      const espera = Math.min(3000 * reintentos, 60000)
+      const espera = codigo === DisconnectReason.connectionReplaced ? 300000 : codigo === DisconnectReason.restartRequired ? 1000 : Math.min(3000 * reintentos, 60000); if (reintentos === 1 || codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.connectionReplaced) avisarDesconexion(codigo).catch(() => {})
       setTimeout(() => iniciarWhatsApp().catch(e => console.error('Error al reconectar', e)), espera)
     }
   })
