@@ -17,7 +17,18 @@
     "promoción",
     "promocion",
     "sombrero encantado",
-    "quiero participar"
+    "quiero participar",
+    "more information",
+    "i want information",
+    "i am interested",
+    "i'm interested",
+    "book a home visit",
+    "schedule an appointment",
+    "saw your ad",
+    "saw the ad",
+    "premium kitchen gift",
+    "free gift",
+    "water filter"
   ],
   "_frasesClave": "Si el primer mensaje de alguien contiene una de estas frases, el bot lo trata como prospecto de campaña. Pon aquí el mensaje que trae prellenado tu anuncio.",
   "horarioAtencion": {

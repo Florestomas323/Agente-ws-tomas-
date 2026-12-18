@@ -14,6 +14,7 @@ import {
 import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm } from './crm.js'
 import { resolverWorkspaceInicial, zonaDelWorkspace, nombreWorkspace } from './workspace.js'
 import { idPrivado } from './privado.js'
+import { detectarIdioma } from './idioma.js'
 
 const esGrupoOEspecial = (jid) =>
   !jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') || jid === 'status@broadcast'
@@ -595,14 +596,27 @@ export function crearManejador (io) {
       // 1) enviar el recordatorio
       if (!c.recordatorio && ahoraMs >= +momento && (c.creada || 0) < +momento && ahoraMs < Date.parse(c.inicio) - 2 * 3600_000) {
         const nombre = String(c.nombre || '').split(' ')[0]
-        const cuando = formatoHumano(inicio) // "jueves 23 de octubre, 3:00 p. m."
-        const donde = c.modalidad === 'meet'
-          ? `por Google Meet${c.meetEnlace ? `. Este es el enlace: ${c.meetEnlace}` : ' (te enviaremos el enlace)'}`
-          : `en tu casa (${c.direccion})`
-        const regalo = chat?.regalo && !chat.regalo.duplicado
-          ? `Recuerda que tienes tu ${chat.regalo.nombre} 🎁`
-          : 'Recuerda que tienes un regalo premium para tu cocina 🎁'
-        const texto = `¡Hola${nombre ? ' ' + nombre : ''}! Soy Sofía, del equipo de ${equipoDe(zonaPorId(c.zona))} 😊 Te escribo para confirmar tu cita de mañana, ${cuando}, ${donde}.\n\n¿Nos confirmas que todo sigue en pie? ${regalo}`
+        const idioma = detectarIdioma(chat?.historial || [])
+        const cuando = idioma === 'en'
+          ? inicio.setLocale('en').toFormat("cccc, LLLL d 'at' h:mm a")
+          : formatoHumano(inicio) // "jueves 23 de octubre, 3:00 p. m."
+        const donde = idioma === 'en'
+          ? (c.modalidad === 'meet'
+              ? `by Google Meet${c.meetEnlace ? `. Here is the link: ${c.meetEnlace}` : ' (we will send you the link)'}`
+              : `at your home (${c.direccion})`)
+          : (c.modalidad === 'meet'
+              ? `por Google Meet${c.meetEnlace ? `. Este es el enlace: ${c.meetEnlace}` : ' (te enviaremos el enlace)'}`
+              : `en tu casa (${c.direccion})`)
+        const regalo = idioma === 'en'
+          ? (chat?.regalo && !chat.regalo.duplicado
+              ? `Remember, your ${chat.regalo.nombre} is waiting for you 🎁`
+              : 'Remember, you have a premium kitchen gift waiting for you 🎁')
+          : (chat?.regalo && !chat.regalo.duplicado
+              ? `Recuerda que tienes tu ${chat.regalo.nombre} 🎁`
+              : 'Recuerda que tienes un regalo premium para tu cocina 🎁')
+        const texto = idioma === 'en'
+          ? `Hi${nombre ? ' ' + nombre : ''}! This is Sofía, from ${equipoDe(zonaPorId(c.zona))}'s team 😊 I'm writing to confirm your appointment tomorrow, ${cuando}, ${donde}.\n\nCan you confirm we're still on? ${regalo}`
+          : `¡Hola${nombre ? ' ' + nombre : ''}! Soy Sofía, del equipo de ${equipoDe(zonaPorId(c.zona))} 😊 Te escribo para confirmar tu cita de mañana, ${cuando}, ${donde}.\n\n¿Nos confirmas que todo sigue en pie? ${regalo}`
         try {
           await io.enviarTexto(c.chatId, texto)
           if (chat) agregarAlHistorial(c.chatId, 'bot', texto)

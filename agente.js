@@ -10,6 +10,7 @@ import {
   zonaHorariaEstado, estadoDesdeZip, ofertaPorId, ofertaValeEn, equipoDe
 } from './zonas.js'
 import { zonaDelWorkspace, workspaceDeZona, zonasDelWorkspace } from './workspace.js'
+import { detectarIdioma, reglaIdioma } from './idioma.js'
 
 let clienteIA = null
 export function usarClienteIA (c) { clienteIA = c } // para pruebas
@@ -163,7 +164,9 @@ function sistema (chat, { seguimiento = false } = {}) {
   const demora = !seguimiento && ultimoMsg?.rol === 'cliente' ? Date.now() - ultimoMsg.t : 0
   const equipo = equipoDe(zona)
   const esEquipoTomas = /tom[aá]s/i.test(equipo)
+  const idioma = detectarIdioma(chat.historial || [])
   const contexto = [
+    reglaIdioma(idioma),
     zona || chat.ciudad
       ? `Te presentas como "Sofía, del equipo de ${equipo}".${esEquipoTomas ? '' : ' En esta conversación no menciones a Tomás: todo es el equipo de ' + equipo + '.'}`
       : 'Todavía no sabes de qué estado es: preséntate solo como Sofía, sin decir de qué equipo, y pide primero su nombre.',
@@ -220,9 +223,10 @@ export async function responder (chatId, opciones = {}) {
   if (!mensajes.length) return { texto: '' }
 
   if (opciones.seguimiento) {
-    const nota = opciones.seguimiento === 1
+    const idiomaSeguimiento = detectarIdioma(chat.historial || [])
+    const nota = (idiomaSeguimiento === 'en' ? 'INTERNAL NOTE (not written by the client): write the follow-up COMPLETELY in English. ' : '') + (opciones.seguimiento === 1
       ? 'NOTA INTERNA (no la escribió el cliente): pasó un día sin que conteste. Escríbele UN mensaje corto y amable de seguimiento, retomando donde quedaron (si ya le propusiste horarios, vuelve a ofrecer uno o dos). Sin presión, sin repetir lo que ya dijiste.'
-      : 'NOTA INTERNA (no la escribió el cliente): pasaron unos días sin respuesta y este es el último seguimiento. Escríbele UN mensaje corto y cálido, déjale la puerta abierta ("cuando quieras, aquí estoy") y recuérdale el regalo premium de la cita. Sin presión.'
+      : 'NOTA INTERNA (no la escribió el cliente): pasaron unos días sin respuesta y este es el último seguimiento. Escríbele UN mensaje corto y cálido, déjale la puerta abierta ("cuando quieras, aquí estoy") y recuérdale el regalo premium de la cita. Sin presión.')
     if (mensajes[mensajes.length - 1].role === 'user') mensajes[mensajes.length - 1].content += '\n\n' + nota
     else mensajes.push({ role: 'user', content: nota })
     const r = await ia().messages.create({ model: config.modelo, max_tokens: 300, system: sistema(chat, { seguimiento: true }), messages: mensajes })
