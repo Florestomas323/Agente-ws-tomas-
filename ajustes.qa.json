@@ -92,7 +92,7 @@
   "zonas": [
     {
       "id": "qa-alpha-tx",
-      "nombre": "QA Alpha (Texas)",
+      "nombre": "Texas",
       "workspace": "qa-alpha",
       "estados": [
         "TX"
@@ -165,7 +165,7 @@
   "workspaces": [
     {
       "id": "qa-alpha",
-      "nombre": "Royal QA Alpha",
+      "nombre": "Impact Enterprises",
       "royalWorkspaceId": "DwnqrWtEgeG3QRpYytAT",
       "crmClaveVariable": "CRM_CLAVE_QA_ALPHA"
     },
