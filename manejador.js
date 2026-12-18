@@ -119,6 +119,37 @@ function datosAnuncio (anuncio, primerMensaje = '', workspaceId = '') {
 
 const pausa = (ms) => new Promise(r => setTimeout(r, ms))
 
+/** Ventana para recuperar mensajes que llegaron tarde como historial (append) */
+export const VENTANA_APPEND_MS = 60 * 60_000
+export function appendElegible ({ anuncio = false, estado = '', frase = false, edadMs = 0 } = {}) {
+  return edadMs <= VENTANA_APPEND_MS && (anuncio || ['prospecto', 'pausado'].includes(estado) || frase)
+}
+/**
+ * Filtra un lote append: solo el último entrante por chat, sin responder si Tomás
+ * ya escribió después en ese chat, con tope de chats por lote. Los salientes
+ * siempre pasan (para pausar el bot si intervino a mano).
+ */
+export function filtrarLoteAppend (messages, esIdDelBot = () => false, tope = 10) {
+  const ts = (m) => Number(m.messageTimestamp || 0)
+  const ultimoEntrante = new Map()
+  for (const m of messages) {
+    if (m.key?.fromMe || !m.message) continue
+    const jid = m.key?.remoteJid
+    if (!ultimoEntrante.has(jid) || ts(m) >= ts(ultimoEntrante.get(jid))) ultimoEntrante.set(jid, m)
+  }
+  const conManualPosterior = new Set()
+  for (const m of messages) {
+    if (!m.key?.fromMe || esIdDelBot(m.key?.id)) continue
+    const entrante = ultimoEntrante.get(m.key?.remoteJid)
+    if (entrante && ts(m) > ts(entrante)) conManualPosterior.add(m.key.remoteJid)
+  }
+  const elegidos = [...ultimoEntrante.entries()]
+    .filter(([jid]) => !conManualPosterior.has(jid))
+    .sort((a, b) => ts(b[1]) - ts(a[1])).slice(0, tope).map(([, m]) => m)
+  const set = new Set(elegidos)
+  return messages.filter(m => m.key?.fromMe || set.has(m))
+}
+
 /**
  * @param {object} io
  * @param {(jid:string, texto:string)=>Promise<void>} io.enviarTexto
@@ -398,7 +429,7 @@ export function crearManejador (io) {
     const anuncio = datosDeAnuncio(msg.message)
     let chat = obtenerChat(jid)
     // 'append' solo continúa chats que ya atendemos o trae un anuncio: nunca convierte chats viejos en prospectos
-    if (tipoUpsert === 'append' && !anuncio.esAnuncio && !(chat && ['prospecto', 'pausado'].includes(chat.estado)) && !(tieneFraseClave(texto) && Date.now() - cuando < 15 * 60_000)) { console.log('[DECISION] ignorado append estado=' + (chat?.estado || 'sin-chat') + ' frase=' + tieneFraseClave(texto) + ' ' + idPrivado(jid)); return } console.log('[DECISION] procesando tipo=' + tipoUpsert + ' estado=' + (chat?.estado || 'nuevo') + ' frase=' + tieneFraseClave(texto) + ' anuncio=' + anuncio.esAnuncio + ' ' + idPrivado(jid))
+    if (tipoUpsert === 'append' && !appendElegible({ anuncio: anuncio.esAnuncio, estado: chat?.estado || '', frase: tieneFraseClave(texto), edadMs: Date.now() - cuando })) { console.log('[DECISION] ignorado append estado=' + (chat?.estado || 'sin-chat') + ' frase=' + tieneFraseClave(texto) + ' edadMin=' + Math.round((Date.now() - cuando) / 60000) + ' ' + idPrivado(jid)); return } console.log('[DECISION] procesando tipo=' + tipoUpsert + ' estado=' + (chat?.estado || 'nuevo') + ' frase=' + tieneFraseClave(texto) + ' anuncio=' + anuncio.esAnuncio + ' ' + idPrivado(jid))
     let nuevoProspecto = false
     const base = { nombre: msg.pushName || chat?.nombre || '', telefono: telefono || chat?.telefono || '' }
 

@@ -8,7 +8,7 @@ import makeWASocket, {
   makeCacheableSignalKeyStore, generateMessageIDV2, jidNormalizedUser, Browsers, downloadMediaMessage
 } from 'baileys'
 import { config, ajustes } from './config.js'
-import { crearManejador } from './manejador.js'
+import { crearManejador, filtrarLoteAppend } from './manejador.js'
 import { obtenerChat, crearOActualizarChat, agregarAlHistorial } from './almacen.js'
 import { transcribirAudio } from './audio.js'
 import { idPrivado } from './privado.js'
@@ -22,10 +22,27 @@ export const estadoWA = {
   codigoVinculacion: '',
   qrImagen: '',
   ultimoError: '',
-  desde: null
+  desde: null,
+  ultimoNotify: null,
+  ultimoAppend: null,
+  reconexiones: 0,
+  recepcionDegradada: false
 }
 
-let sock = null ;const mensajesRecientes = new Map() // id -> mensaje, para getMessage (reintentos de descifrado de Baileys)
+let sock = null
+// id -> mensaje, para getMessage (reintentos de descifrado). Respaldo acotado en disco
+// para sobrevivir reinicios; nunca guarda credenciales.
+const archivoMensajes = path.join(config.carpetaDatos, 'mensajes-recientes.json')
+const mensajesRecientes = new Map()
+try { for (const [id, m] of JSON.parse(fs.readFileSync(archivoMensajes, 'utf8'))) mensajesRecientes.set(id, m) } catch {}
+let guardadoMensajes = null
+function recordarMensaje (id, mensaje) {
+  if (!id || !mensaje) return
+  mensajesRecientes.set(id, mensaje)
+  while (mensajesRecientes.size > 500) mensajesRecientes.delete(mensajesRecientes.keys().next().value)
+  clearTimeout(guardadoMensajes)
+  guardadoMensajes = setTimeout(() => { try { fs.mkdirSync(config.carpetaDatos, { recursive: true }); fs.writeFileSync(archivoMensajes, JSON.stringify([...mensajesRecientes])) } catch {} }, 2000)
+}
 const idsDelBot = new Set()
 let gruposPorNombre = new Map() // nombre normalizado del grupo → jid
 const gruposNoEncontrados = new Set()
@@ -47,6 +64,8 @@ async function jidDeGrupo (nombre) {
   return gruposPorNombre.get(n) || [...gruposPorNombre.entries()].find(([k]) => k.includes(n))?.[1] || null
 }
 let reintentos = 0
+let watchdog = null
+const reconexionesForzadas = []
 let temporizadorRecordatorios = null
 
 function recordarId (id) {
@@ -110,13 +129,20 @@ export async function iniciarWhatsApp () {
   let version
   try { ({ version } = await fetchLatestBaileysVersion()) } catch {}
 
+  // socket único: cerrar el anterior y quitar sus listeners (sin logout, la sesión se conserva)
+  if (sock) { try { sock.ev.removeAllListeners() } catch {} try { sock.end(undefined) } catch {} sock = null }
   sock = makeWASocket({
     version,
     logger,
     auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
     browser: Browsers.macOS('Chrome'),
-    markOnlineOnConnect: true, // así tu teléfono sigue recibiendo notificaciones
-    syncFullHistory: true, shouldSyncHistoryMessage: () => true,
+    markOnlineOnConnect: false,
+    keepAliveIntervalMs: 30000,
+    connectTimeoutMs: 60000,
+    defaultQueryTimeoutMs: 30000,
+    // sin historial completo, pero la sincronización de pendientes (append) sigue
+    // activa como red de seguridad hasta verificar recepción notify en vivo
+    syncFullHistory: false, shouldSyncHistoryMessage: () => true,
     generateHighQualityLinkPreview: false, getMessage: async (key) => mensajesRecientes.get(key?.id)
   })
   const actual = sock
@@ -150,6 +176,26 @@ export async function iniciarWhatsApp () {
       estadoWA.numero = (actual.user?.id || '').split(':')[0].split('@')[0]
       console.log('✅ WhatsApp conectado como', estadoWA.numero)
       cargarGrupos()
+      if (!watchdog) {
+        // Vigilante de recepción: solo actúa si llegan appends pero ningún notify
+        // desde que conectó (recepción degradada), nunca por simple silencio.
+        watchdog = setInterval(() => {
+          if (!estadoWA.conectado || !estadoWA.desde) return
+          const sinNotify = !estadoWA.ultimoNotify || estadoWA.ultimoNotify < estadoWA.desde
+          const appendReciente = estadoWA.ultimoAppend && estadoWA.ultimoAppend > estadoWA.desde
+          const conectadoHace = Date.now() - estadoWA.desde
+          estadoWA.recepcionDegradada = Boolean(sinNotify && appendReciente && conectadoHace > 15 * 60_000)
+          if (!estadoWA.recepcionDegradada) return
+          const ahora = Date.now()
+          while (reconexionesForzadas.length && ahora - reconexionesForzadas[0] > 3600_000) reconexionesForzadas.shift()
+          if (reconexionesForzadas.length >= 3) { console.log('[WATCHDOG] recepción degradada, límite de reconexiones alcanzado'); return }
+          reconexionesForzadas.push(ahora)
+          console.log('[WATCHDOG] append sin notify: reconexión forzada segura (sin logout)')
+          estadoWA.conectado = false
+          estadoWA.desde = ahora
+          iniciarWhatsApp().catch(e => console.error('Watchdog reconectar', e))
+        }, 60_000)
+      }
       if (!temporizadorRecordatorios) {
         // cada 5 minutos: recordatorios, seguimientos y reintentos del CRM
         temporizadorRecordatorios = setInterval(() => {
@@ -168,6 +214,7 @@ export async function iniciarWhatsApp () {
         /* sesión respaldada arriba; no se borra */
       }
       reintentos++
+      estadoWA.reconexiones++
       const espera = codigo === DisconnectReason.connectionReplaced ? 300000 : codigo === DisconnectReason.restartRequired ? 1000 : Math.min(3000 * reintentos, 60000); if (reintentos === 1 || codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.connectionReplaced) avisarDesconexion(codigo).catch(() => {})
       setTimeout(() => iniciarWhatsApp().catch(e => console.error('Error al reconectar', e)), espera)
     }
@@ -176,8 +223,13 @@ export async function iniciarWhatsApp () {
   actual.ev.on('messages.update', (u) => console.log('[EVENTO] messages.update ' + u.length)); actual.ev.on('chats.upsert', (c) => console.log('[EVENTO] chats.upsert ' + c.length)); actual.ev.on('messaging-history.set', ({ chats }) => manejador.historialInicial(chats))
 
   actual.ev.on('messages.upsert', async ({ messages, type }) => {
-    for (const msg of messages) {
-      if (msg.key?.id && msg.message) mensajesRecientes.set(msg.key.id, msg.message); console.log('[UPSERT] tipo=' + type + ' chat=' + idPrivado(msg.key?.remoteJid || '') + ' sufijo=' + ((msg.key?.remoteJid || '').split('@')[1] || '-') + ' alt=' + ((msg.key?.remoteJidAlt || '').split('@')[1] || '-') + ' fromMe=' + Boolean(msg.key?.fromMe) + ' stub=' + (msg.messageStubType || '-') + ' contenido=' + (msg.message ? Object.keys(msg.message).join(',') : 'SIN_MENSAJE')); try { await manejador.procesar(msg, type) } catch (e) { console.error('Error procesando mensaje', e) }
+    if (actual !== sock) return
+    if (type === 'notify') { estadoWA.ultimoNotify = Date.now(); estadoWA.recepcionDegradada = false }
+    if (type === 'append') estadoWA.ultimoAppend = Date.now()
+    const lote = type === 'append' ? filtrarLoteAppend(messages, (id) => idsDelBot.has(id)) : messages
+    if (type === 'append' && lote.length !== messages.length) console.log('[DECISION] lote append filtrado ' + messages.length + ' -> ' + lote.length)
+    for (const msg of lote) {
+      recordarMensaje(msg.key?.id, msg.message); console.log('[UPSERT] tipo=' + type + ' chat=' + idPrivado(msg.key?.remoteJid || '') + ' sufijo=' + ((msg.key?.remoteJid || '').split('@')[1] || '-') + ' alt=' + ((msg.key?.remoteJidAlt || '').split('@')[1] || '-') + ' fromMe=' + Boolean(msg.key?.fromMe) + ' stub=' + (msg.messageStubType || '-') + ' contenido=' + (msg.message ? Object.keys(msg.message).join(',') : 'SIN_MENSAJE')); try { await manejador.procesar(msg, type) } catch (e) { console.error('Error procesando mensaje', e) }
     }
   })
 }
