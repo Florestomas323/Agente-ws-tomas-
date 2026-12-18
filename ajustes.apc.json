@@ -1,6 +1,10 @@
 {
   "entorno": "apc",
+  "_ayuda": "Bot de Carlos Aguirre (APC Millenium): Georgia y Luisiana. Horas en formato 24 h. Las claves que empiezan con _ son solo explicaciones.",
+  "zonaHoraria": "America/New_York",
+  "_zonaHoraria": "Hora base del servicio (Georgia). Las citas por Meet se dan dentro del horario en esta hora; Luisiana usa su propia hora en su zona.",
   "modoRespuesta": "campanas",
+  "_modoRespuesta": "campanas = solo chats que llegan desde un anuncio (o con una frase clave). Sofía responde 24/7: no hay compuerta de hora para responder; horarioAtencion solo limita a qué hora puede empezar una cita.",
   "frasesClave": [
     "quiero mi sombrero",
     "quiero el sombrero",
@@ -30,41 +34,114 @@
     "saw the ad",
     "premium kitchen gift",
     "free gift",
-    "water filter"
+    "water filter",
+    "más información",
+    "mas informacion",
+    "quiero información",
+    "quiero informacion",
+    "me interesa",
+    "demostración",
+    "demostracion",
+    "vi su anuncio",
+    "vi tu anuncio",
+    "promoción",
+    "promocion",
+    "sombrero encantado",
+    "reclama tu regalo",
+    "quiero reclamar mi regalo",
+    "claim your gift",
+    "ga-a",
+    "ga-b",
+    "ga-c"
   ],
-  "horarioAtencion": { "desde": 8, "hasta": 21 },
-  "esperaSegundos": 10,
-  "maxMensajesPorHora": 30,
-  "avisarA": ["16783143118"],
-  "avisarGrupo": "apc Millenium group",
-  "crmClaveVariableSinZona": "CRM_CLAVE_APC",
-  "numerosAutorizados": ["16783143118"],
-  "equipo": [
-    { "nombre": "Carlos Aguirre", "telefono": "16783143118", "atiende": "Georgia y Luisiana" }
-  ],
-  "ofertas": [
-    { "producto": "sombrero", "zonas": ["georgia", "luisiana"] }
-  ],
-  "reglas": [
-    "Llama a la persona por su nombre solo al saludar al inicio de la conversación. Después no lo repitas.",
-    "Haz hasta 4 intentos de agendar la cita presencial (día y hora, u hora si ya dio el día) antes de ofrecer la llamada o la visita sin hora fija. Si después de los 4 intentos no da día ni hora, ofrécele que le llamen o que pase sin hora fija.",
-    "Nunca des precios por WhatsApp: ni de productos, ni de consultas, ni de estudios, ni rangos ni estimados. Si preguntan el precio, di que el precio se lo dan en persona el día de su cita, sin costo ni compromiso, porque depende de lo que necesite cada persona."
-  ],
-  "sinCobertura": "En este momento todavía no tenemos cobertura en tu zona, pero tomo tus datos y en cuanto abramos cerca de ti te avisamos.",
-  "zonas": {
-    "georgia": {
+  "_frasesClave": "Frases del anuncio/mensaje prellenado que marcan a alguien como prospecto de campaña (incluye los códigos GA-A/GA-B/GA-C de los anuncios de Georgia).",
+  "horarioAtencion": {
+    "lunes": ["10:00", "20:00"],
+    "martes": ["10:00", "20:00"],
+    "miercoles": ["10:00", "20:00"],
+    "jueves": ["10:00", "20:00"],
+    "viernes": ["10:00", "20:00"],
+    "sabado": ["10:00", "20:00"],
+    "domingo": ["14:00", "17:00"]
+  },
+  "_horarioAtencion": "Horario de CITAS por día: [primera hora, última hora a la que puede EMPEZAR una cita], en la hora local de cada zona. No limita cuándo responde el bot.",
+  "maxCitasSimultaneas": 2,
+  "duracionCitaMinutos": 40,
+  "anticipacionMinimaHoras": 3,
+  "diasAMostrar": 7,
+  "horasSugeridas": {
+    "lunes": "18:00",
+    "martes": "18:00",
+    "miercoles": "18:00",
+    "jueves": "18:00",
+    "viernes": "18:00",
+    "sabado": "11:00",
+    "domingo": "15:00"
+  },
+  "atiendeMeet": "Carlos Aguirre",
+  "_atiendeMeet": "Quién atiende las citas por Google Meet de este servicio (Carlos, no Tomás).",
+  "equipoPorDefecto": "Carlos Aguirre",
+  "_equipoPorDefecto": "Sofía se presenta como del equipo de Carlos Aguirre cuando la zona no dice otro.",
+  "zonas": [
+    {
+      "id": "georgia",
       "nombre": "Georgia",
-      "encargado": "Carlos Aguirre",
-      "telefono": "16783143118",
+      "estados": ["GA"],
+      "ciudades": ["atlanta", "norcross", "marietta", "smyrna", "duluth", "lawrenceville", "sandy springs", "roswell", "alpharetta", "kennesaw", "decatur", "forest park", "college park", "east point", "saint george", "gainesville", "buford", "cumming", "woodstock", "canton", "acworth", "dallas", "hiram", "powder springs", "mableton", "austell", "lithia springs", "douglasville", "carrollton", "newnan", "peachtree city", "fayetteville", "jonesboro", "mcdonough", "stockbridge", "conyers", "covington", "snellville", "loganville", "winder", "athens", "augusta", "savannah", "macon", "columbus", "valdosta", "albany", "rome", "dalton", "cartersville"],
+      "palabrasAnuncio": ["Georgia", "GA", "GA-A", "GA-B", "GA-C"],
+      "zonaHoraria": "America/New_York",
+      "atiende": "Carlos Aguirre",
+      "avisarA": ["16783143118"],
+      "avisarGrupo": "apc Millenium group",
       "crmClaveVariable": "CRM_CLAVE_APC",
-      "ciudades": ["atlanta", "norcross", "marietta", "smyrna", "duluth", "lawrenceville", "sandy springs", "roswell", "alpharetta", "kennesaw", "decatur", "forest park", "college park", "east point", "saint george", "gainesville", "buford", "cumming", "woodstock", "canton", "acworth", "dallas", "hiram", "powder springs", "mableton", "austell", "lithia springs", "douglasville", "carrollton", "newnan", "peachtree city", "fayetteville", "jonesboro", "mcdonough", "stockbridge", "conyers", "covington", "snellville", "loganville", "winder", "athens", "augusta", "savannah", "macon", "columbus", "valdosta", "albany", "rome", "dalton", "cartersville"]
+      "invitados": ["apcmilleniumsion@gmail.com"],
+      "equipo": "Carlos Aguirre"
     },
-    "luisiana": {
+    {
+      "id": "luisiana",
       "nombre": "Luisiana",
-      "encargado": "Carlos Aguirre",
-      "telefono": "16783143118",
+      "estados": ["LA"],
+      "ciudades": ["new orleans", "nueva orleans", "baton rouge", "shreveport", "lafayette", "lake charles", "kenner", "metairie", "bossier city", "monroe", "alexandria", "houma", "slidell", "gretna", "harvey", "marrero", "terrytown", "westwego", "chalmette", "gonzales", "prairieville", "denham springs", "hammond", "covington", "mandeville", "ruston", "natchitoches"],
+      "palabrasAnuncio": ["Louisiana", "Luisiana"],
+      "zonaHoraria": "America/Chicago",
+      "atiende": "Carlos Aguirre",
+      "avisarA": ["16783143118"],
+      "avisarGrupo": "apc Millenium group",
       "crmClaveVariable": "CRM_CLAVE_APC",
-      "ciudades": ["new orleans", "nueva orleans", "baton rouge", "shreveport", "lafayette", "lake charles", "kenner", "metairie", "bossier city", "monroe", "alexandria", "houma", "slidell", "gretna", "harvey", "marrero", "terrytown", "westwego", "chalmette", "gonzales", "prairieville", "denham springs", "hammond", "covington", "mandeville", "ruston", "natchitoches"]
+      "invitados": ["apcmilleniumsion@gmail.com"],
+      "equipo": "Carlos Aguirre"
     }
-  }
+  ],
+  "_zonas": "palabrasAnuncio reconoce la zona desde el texto del anuncio/mensaje prellenado. avisarA y avisarGrupo reciben los avisos de prospecto/cita. crmClaveVariable: variable de Railway con la clave del workspace APC en Royal Sales IA.",
+  "crmClaveVariableSinZona": "CRM_CLAVE_APC",
+  "_crmClaveVariableSinZona": "Prospectos sin zona (otros estados, cita por Meet) van al workspace APC, nunca a Impact.",
+  "vinculacionWorkspaceId": "CRM_CLAVE_APC",
+  "_vinculacionWorkspaceId": "Debe coincidir con QR_WORKSPACE_ID en Railway para que Carlos vea el QR en su workspace. En este esquema el id del workspace es el nombre de la variable de clave.",
+  "avisarNuevoProspecto": true,
+  "recordatorio": { "activo": true, "hora": "12:00", "avisarSinRespuestaHoras": 5 },
+  "seguimiento": { "activo": true, "horas": [24, 72], "desde": "10:00", "hasta": "19:00" },
+  "calendario": { "colorId": "7", "invitados": [] },
+  "_calendario": "colorId 7 = azul Pavo real. Los invitados de cada cita salen de la zona (correo de Carlos).",
+  "frasesActivanChatsConocidos": false,
+  "pausaAlIntervenirHoras": 24,
+  "esperaAntesDeResponderSegundos": 10,
+  "variacionEsperaSegundos": 0,
+  "_esperaAntesDeResponderSegundos": "Sofía espera 10 segundos a que el cliente termine de escribir antes de contestar.",
+  "marcarComoLeido": true,
+  "maxRespuestasPorChatAlDia": 40,
+  "edadMaximaMensajeHoras": 24,
+  "transcribirAudios": true,
+  "ofertas": [
+    {
+      "id": "sombrero",
+      "nombre": "El Sombrero Encantado",
+      "palabras": ["sombrero encantado", "sombrero", "sombreros"],
+      "zonasPorDefecto": ["georgia", "luisiana"],
+      "estados": ["GA", "LA"],
+      "enlace": "https://www.apcmilleniumsion.com/sombreroencantado",
+      "mensajeEnlace": "🎩✨ ¡Llegó el momento de descubrir tu regalo!\n\nTenemos cinco sombreros encantados, cada uno con una sorpresa diferente. Entra aquí para elegir el tuyo:\n{enlace}\n\nCuando descubras tu regalo, toca «Reclamar premio» y me llega por aquí 🎁",
+      "instrucciones": "La persona viene de la promoción \"El Sombrero Encantado\": elige uno de cinco sombreros y descubre un regalo premium para su cocina. Primero pide su nombre; después su ciudad y su código postal. Ofrece pasar a su casa a entregarle su regalo (gratis, sin compromiso, unos 30 a 40 minutos) y propón dos horarios. Igual que siempre, no menciones la demostración hasta confirmar la cita (salvo que pregunte directamente qué pasa en la cita). Solo DESPUÉS de agendar y confirmar, usa enviar_experiencia para mandarle el enlace de los sombreros. No prometas un regalo concreto antes de que lo descubra. Una participación por persona."
+    }
+  ],
+  "_ofertas": "Promoción El Sombrero Encantado de APC para Georgia y Luisiana, en el formato actual."
 }
