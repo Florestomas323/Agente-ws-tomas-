@@ -12,7 +12,7 @@ import {
   zonaDesdeAnuncio, zonaPorId, numerosDeZona, gruposDeZona, nombreEstado, hayZonas, quienAtiende, ofertaDesde, ofertaPorId, equipoDe, numeroBonito
 } from './zonas.js'
 import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm } from './crm.js'
-import { resolverWorkspaceInicial, zonaDelWorkspace, nombreWorkspace } from './workspace.js'
+import { resolverWorkspaceInicial, zonaDelWorkspace, zonasDelWorkspace, nombreWorkspace } from './workspace.js'
 import { idPrivado } from './privado.js'
 import { detectarIdioma } from './idioma.js'
 
@@ -170,7 +170,9 @@ export function crearManejador (io) {
   const avisarZona = (chat, texto, { modalidad } = {}) => {
     const z = zonaPorId(chat?.zona)
     // los números y grupos de una zona solo reciben chats de SU workspace (si no, solo Tomás)
-    const zona = z && zonaDelWorkspace(z, chat?.workspaceId) ? z : null
+    const zonaAsignada = z && zonaDelWorkspace(z, chat?.workspaceId) ? z : null
+   // Prospecto nuevo sin zona asignada: se avisa a la primera zona de su workspace.
+   const zona  = zonaAsignada || (!z ? zonasDelWorkspace(chat?.workspaceId)[0] || null : null)
     if (modalidad === 'meet') return io.avisar(texto, [], [])
     return io.avisar(texto, numerosDeZona(zona), gruposDeZona(zona))
   }
