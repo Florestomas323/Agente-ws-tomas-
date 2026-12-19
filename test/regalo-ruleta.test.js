@@ -253,10 +253,13 @@ test('G14: si el pendiente no vuelve a escribir, el enlace sale con su seguimien
   almacen.agregarAlHistorial(JID, 'cliente', 'La ruleta', hace25h)
   almacen.agregarAlHistorial(JID, 'bot', 'Te lo envío en cuanto esté listo 😊 ¿En qué ciudad vives?', hace25h + 1000)
   fetchFalso()
-  iaFalsa([textoIA('¡Hola! Ya está lista tu ruleta 🎡')])
+  iaFalsa([textoIA('no se usa: el 1.er seguimiento es fijo')])
   const salida = io()
   await crearManejador(salida).revisarSeguimientos()
-  assert.deepEqual(salida.enviados, ['¡Hola! Ya está lista tu ruleta 🎡', conFoto(`${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`)])
+  assert.deepEqual(salida.enviados, [
+    '¿Sigues interesada en recibir tu regalo premium para tu cocina, gratis? Solo te falta girar tu ruleta 🎡 con el enlace que te mando y volver con tu premio para agendar tu cita.',
+    conFoto(`${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`)
+  ])
   assert.ok(almacen.obtenerChat(JID).ruletaEnviada)
   // con promoción propia con enlace (Sombrero) no se manda el de la ruleta
   prospecto('ok', { oferta: 'sombrero', estadoUS: 'GA', eleccionRegalo: { opcion: 'ruleta', t: Date.now() } })

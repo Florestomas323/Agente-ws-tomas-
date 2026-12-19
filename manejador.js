@@ -2,7 +2,7 @@
 // No depende de Baileys directamente: recibe funciones para enviar (así se puede probar sin WhatsApp).
 import { ajustes, config } from './config.js'
 import { crearEscritor } from './escritura.js'
-import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente, mecanicaPropia } from './agente.js'
+import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente, mecanicaPropia, textoSeguimiento } from './agente.js'
 import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta, imagenRuleta, textoEnlaceRuleta } from './ruleta.js'
 import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
@@ -880,10 +880,8 @@ export function crearManejador (io) {
     const [hh, hm] = String(conf.hasta || '19:00').split(':').map(Number)
     for (const chat of listarChats()) {
       if (chat.estado !== 'prospecto' || chat.noInteresado || ocupados.has(chat.id) || temporizadores.has(chat.id)) continue
-      const citasChat = listarCitas().filter(c => c.chatId === chat.id)
-      if (citasChat.some(c => c.estado === 'agendada')) continue
-      // canceló su cita y no pidió otra: no se le insiste
-      if (citasChat.some(c => c.estado === 'cancelada' && !c.reprogramadaA)) continue
+      // ya agendó (el flujo terminó) o canceló su cita y no pidió otra: no se le insiste
+      if (listarCitas().some(c => c.chatId === chat.id)) continue
       const ult = chat.historial[chat.historial.length - 1]
       const ultCliente = [...chat.historial].reverse().find(h => h.rol === 'cliente')
       if (!ult || !ultCliente || ult.rol !== 'bot') continue // solo si Sofía fue la última en escribir
@@ -895,7 +893,12 @@ export function crearManejador (io) {
       if (minutos < dh * 60 + (dm || 0) || minutos > hh * 60 + (hm || 0)) continue
       ocupados.add(chat.id)
       try {
-        const r = await responder(chat.id, { seguimiento: hechos + 1 })
+        // 1.er seguimiento (24 h): la pregunta de Tomás + invitación al paso donde se quedó (fijo,
+        // en su idioma). Este ES el primer seguimiento: no hay otro mensaje aparte. El 2.º (72 h)
+        // lo escribe la IA, como siempre.
+        const primero = hechos === 0 ? textoSeguimiento(chat) : null
+        if (primero) console.log(`[SEGUIMIENTO] ${idPrivado(chat.id)} n=1 paso=${primero.paso} idioma=${primero.idioma}`)
+        const r = primero || await responder(chat.id, { seguimiento: hechos + 1 })
         const ahoraChat = obtenerChat(chat.id)
         if (!r.texto || ahoraChat.estado !== 'prospecto' || ahoraChat.historial.at(-1)?.t !== ult.t) continue
         const sigue = () => obtenerChat(chat.id)?.estado === 'prospecto' && obtenerChat(chat.id).historial.at(-1)?.rol === 'bot'

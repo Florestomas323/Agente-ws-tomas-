@@ -23,7 +23,7 @@ Todo se instala desde el iPhone: **GitHub** (código) → **Railway** (servidor 
 | Llega por una promoción (ej. El Sombrero Encantado) | Explica la condición (demo de ~40 min), pide ciudad y código postal, aparta la cita y **después** manda el enlace del juego; al volver con «Reclamar premio» registra el regalo |
 | Quiere cambiar la cita | Aparta la nueva hora y solo entonces suelta la anterior |
 | Manda una nota de voz | La transcribe (con `OPENAI_API_KEY`) y contesta normal |
-| No agenda y deja de contestar | Le escribe un seguimiento a las 24 h y otro a los 3 días; para si dice que no |
+| No agenda y deja de contestar | A las 24 h: «¿Sigues interesada en recibir tu regalo premium para tu cocina, gratis?» + el paso donde se quedó; a los 3 días, el último. Solo de 10:00 a 19:00 de su hora; para si dice que no |
 | Tú tomas un chat | Te manda un resumen de la conversación |
 | El servidor estuvo apagado | Contesta lo que llegó en las últimas 24 h, pidiendo disculpas por la demora |
 
@@ -146,6 +146,21 @@ Sin esta clave, Sofía sigue funcionando; si un audio es necesario para seguir, 
 
 ## Promociones por anuncio (`ofertas` en ajustes.json)
 Cada promoción tiene sus palabras (las que trae el anuncio o el mensaje prellenado), la zona donde se usa por defecto, los estados donde vale, el enlace y lo que Sofía debe saber. Ya viene **El Sombrero Encantado** para Georgia. El botón «Reclamar premio» del juego debe abrir WhatsApp con un texto así: `🎁 Gané: Chocolatera · Código SE-4F7K` — Sofía guarda el regalo, lo pasa al CRM y vigila que cada código se use una sola vez.
+
+## Seguimiento al que deja de contestar
+Si el prospecto deja de contestar a mitad del flujo (Sofía fue la última en escribir), recibe dos seguimientos como mucho, siempre entre las **10:00 y las 19:00 de su hora** (`seguimiento` en los ajustes de Impact y APC):
+
+1. **A las 24 h de su último mensaje: un solo mensaje fijo, en su idioma.** No lo escribe la IA. Empieza con «¿Sigues interesada en recibir tu regalo premium para tu cocina, gratis?» (en inglés, «Are you still interested in receiving your premium gift for your kitchen, for free?»). Sigue con la invitación al paso exacto donde se quedó:
+   - **nombre:** le pide su nombre;
+   - **elección:** ruleta o premio sorpresa;
+   - **ruleta:** que gire su ruleta y vuelva con su premio, con su enlace completo al final, o con la foto del enlace justo después si aún no se lo había mandado;
+   - **ubicación:** su ciudad y código postal;
+   - **cita:** «Tu PREMIO te espera 🎁 ¿Qué día y hora te quedan mejor para agendar tu cita?».
+
+   No reinicia el flujo ni vuelve a pedir datos que ya dio, y respeta la compuerta de la cita. Es ese mismo seguimiento de 24 h, no un mensaje aparte.
+2. **A las 72 h: el último**, que escribe la IA como siempre («cuando quieras, aquí estoy»).
+
+Cada uno se envía una sola vez (`seguimiento.n`). Si contesta, la cuenta vuelve a empezar desde su nuevo mensaje. No hay seguimiento si ya tiene una cita (o la canceló), si dijo que no le interesa o si lo atiende una persona. En los logs queda `[SEGUIMIENTO] <chat abreviado> n=1 paso=<paso> idioma=<es|en>`.
 
 ## Avisos al grupo de WhatsApp: solo la cita completa
 El grupo del workspace (`avisarGrupo` de la zona) recibe **un solo aviso por cita**, y solo cuando la cita está **completa**. La única condición vive en `faltaParaAvisoGrupo()` (`manejador.js`) y se revisa justo antes de avisar. La cita tiene que ser **presencial y agendada**, con:

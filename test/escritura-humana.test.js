@@ -266,8 +266,9 @@ test('E16: los mensajes de seguimiento también llevan escribiendo + pausa en ca
   almacen._reiniciarParaPruebas()
   ajustes.simularEscritura = true
   ajustes.seguimiento = { horas: [24, 72], desde: '00:00', hasta: '23:59' }
-  const hace25h = Date.now() - 25 * 3600_000
-  almacen.crearOActualizarChat(JID, { estado: 'prospecto', workspaceId: 'qa-alpha' })
+  // el 2.º seguimiento (72 h) lo escribe la IA y puede ir en dos burbujas; el 1.º es fijo (ver S-pruebas)
+  const hace25h = Date.now() - 73 * 3600_000
+  almacen.crearOActualizarChat(JID, { estado: 'prospecto', workspaceId: 'qa-alpha', seguimiento: { n: 1, t: Date.now() - 48 * 3600_000 } })
   almacen.agregarAlHistorial(JID, 'cliente', 'Me interesa', hace25h)
   almacen.agregarAlHistorial(JID, 'bot', '¿En qué ciudad vives?', hace25h + 1000)
   usarClienteIA({ messages: { create: async () => textoIA('¡Hola de nuevo! 😊\n\n¿Seguimos con tu cita?') } })
@@ -278,7 +279,7 @@ test('E16: los mensajes de seguimiento también llevan escribiendo + pausa en ca
     'pausado', 'pausa', 'escribiendo', 'pausa', 'envia:¿Seguimos con tu cita?',
     'pausado'
   ])
-  assert.equal(almacen.obtenerChat(JID).seguimiento.n, 1)
+  assert.equal(almacen.obtenerChat(JID).seguimiento.n, 2)
 })
 
 test('E17: los avisos internos (dueño/grupos) no llevan pausa de escritura', async () => {

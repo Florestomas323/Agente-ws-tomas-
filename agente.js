@@ -219,6 +219,67 @@ export function compuertaCita (chat, citas = citasVigentes(chat?.id)) {
   return '' // sorpresa o sin_elegir (ya se le preguntó dos veces)
 }
 
+/**
+ * Paso del flujo en que se quedó el prospecto, para el seguimiento:
+ * 'nombre' → 'eleccion' (ruleta o sorpresa) → 'ruleta' (girarla y volver con su premio) →
+ * 'ubicacion' (ciudad y código postal) → 'cita' (agendar). 'con_cita' = ya agendó.
+ */
+export function pasoSeguimiento (chat, citas = citasVigentes(chat?.id)) {
+  if (citas.length) return 'con_cita'
+  const g = compuertaCita(chat, citas)
+  if (g === 'esperando_ruleta') return 'ruleta'
+  if (g === 'sin_eleccion') {
+    const ultimoBot = [...(chat.historial || [])].reverse().find(h => h.rol === 'bot' || h.rol === 'tomas')
+    const yaPregunto = ultimoBot && /ruleta|roulette|wheel/i.test(ultimoBot.texto) && /sorpresa|surprise/i.test(ultimoBot.texto)
+    return chat.nombreReal || yaPregunto ? 'eleccion' : 'nombre'
+  }
+  if (hayZonas() && !chat.ciudad && !chat.codigoPostal) return 'ubicacion'
+  return 'cita'
+}
+
+/** Pregunta del primer seguimiento (texto de Tomás; el inglés, con el mismo tono) */
+export const PREGUNTA_SEGUIMIENTO = {
+  es: '¿Sigues interesada en recibir tu regalo premium para tu cocina, gratis?',
+  en: 'Are you still interested in receiving your premium gift for your kitchen, for free?'
+}
+
+/**
+ * Primer seguimiento (24 h): la pregunta de Tomás + la invitación a seguir donde se quedó, en su
+ * idioma, sin reiniciar el flujo ni volver a pedir datos que ya dio. Un solo mensaje.
+ * @returns {{texto:string, paso:string, idioma:'es'|'en'}}
+ */
+export function textoSeguimiento (chat, citas = citasVigentes(chat?.id)) {
+  const idioma = detectarIdioma(chat?.historial || [])
+  const paso = pasoSeguimiento(chat, citas)
+  const en = idioma === 'en'
+  // el enlace va completo al final (clicable); si aún no salió, sale con su foto justo después
+  const enlace = chat.ruletaEnviada ? enlaceRuleta(telefonoRuleta(chat)) : ''
+  const premio = chat.regalo && !chat.regalo.duplicado && !chat.regalo.codigoNoCoincide
+    ? chat.regalo.nombre
+    : (chat.eleccionRegalo?.opcion === 'sorpresa' ? (en ? 'surprise gift' : 'premio sorpresa') : '')
+  const invitacion = {
+    nombre: en ? 'Tell me your name and I\'ll tell you how to get it 😊' : 'Dime tu nombre y te cuento cómo recibirlo 😊',
+    eleccion: en
+      ? 'Just tell me if you\'d rather spin the wheel 🎡 or get a surprise gift we bring to your home, and we\'ll keep going 😊'
+      : 'Dime si prefieres girar la ruleta 🎡 o un premio sorpresa que te llevamos a tu casa, y seguimos 😊',
+    ruleta: enlace
+      ? (en ? `You just need to spin your wheel 🎡 and come back with your prize to schedule your appointment. Here is your link: ${enlace}`
+        : `Solo te falta girar tu ruleta 🎡 y volver con tu premio para agendar tu cita. Aquí está tu enlace: ${enlace}`)
+      : (en ? 'You just need to spin your wheel 🎡 with the link I\'m sending you and come back with your prize to schedule your appointment.'
+        : 'Solo te falta girar tu ruleta 🎡 con el enlace que te mando y volver con tu premio para agendar tu cita.'),
+    ubicacion: en
+      ? 'To book your appointment and deliver your gift, what city do you live in and what\'s your ZIP code?'
+      : 'Para apartar tu cita y entregarte tu regalo, ¿en qué ciudad vives y cuál es tu código postal?',
+    cita: premio
+      ? (en ? `Your ${premio} is waiting for you 🎁 What day and time work best to schedule your appointment?`
+        : `Tu ${premio} te espera 🎁 ¿Qué día y hora te quedan mejor para agendar tu cita?`)
+      : (en ? 'What day and time work best to schedule your appointment and receive your gift?'
+        : '¿Qué día y hora te quedan mejor para agendar tu cita y recibir tu regalo?'),
+    con_cita: ''
+  }[paso]
+  return { texto: [PREGUNTA_SEGUIMIENTO[en ? 'en' : 'es'], invitacion].filter(Boolean).join(' '), paso, idioma: en ? 'en' : 'es' }
+}
+
 const NOTA_COMPUERTA = {
   sin_eleccion: 'Todavía no eligió su regalo: primero pregúntale si prefiere girar la ruleta o el premio sorpresa. NO pidas ciudad ni código postal, NO ofrezcas cita ni horarios todavía.',
   esperando_ruleta: 'Todavía no gira su ruleta: NO ofrezcas cita, NO preguntes «¿te aparto una cita?», NO pidas ciudad, código postal ni horarios hasta que vuelva con su premio. Conversa normal y recuérdale con suavidad que gire su ruleta con el enlace que le mandaste. Si prefiere el premio sorpresa, usa guardar_eleccion_regalo con "sorpresa".'
