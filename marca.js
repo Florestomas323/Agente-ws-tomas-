@@ -58,12 +58,16 @@ export function nombresDistribuidor (a = ajustes) {
 
 // ---------- Qué preguntó el cliente ----------
 
+// «qué» también como se escribe rápido en WhatsApp: q, k, ke, qe, q' (p. ej. «Q compania es»)
+const QUE = "(?:qu[eé]|q|k|ke|qe|q')"
+const EMPRESA = '(?:compa[nñ][ií]a|conpa[nñ][ií]a|empresa|marca)'
 const PREGUNTA_COMPANIA = [
-  /\b(qu[eé]|cu[aá]l)\s+(es\s+)?(la\s+|el\s+|su\s+|tu\s+)?(compa[nñ][ií]a|empresa|marca)\b/i,
-  /\b(de|para|con)\s+(qu[eé]|cu[aá]l)\s+(compa[nñ][ií]a|empresa|marca)\b/i,
+  new RegExp(`(?<![\\p{L}\\p{N}])(${QUE}|cu[aá]l)\\s+(es\\s+)?(la\\s+|el\\s+|su\\s+|tu\\s+)?${EMPRESA}(?![\\p{L}\\p{N}])`, 'iu'),
+  new RegExp(`(?<![\\p{L}\\p{N}])(de|para|con)\\s+(${QUE}|cu[aá]l)\\s+${EMPRESA}(?![\\p{L}\\p{N}])`, 'iu'),
   /\b(c[oó]mo\s+se\s+llama|nombre\s+de)\s+(la\s+|el\s+|su\s+|tu\s+)?(compa[nñ][ií]a|empresa|marca)\b/i,
-  /\b(qu[eé]|cu[aá]l)\s+(compa[nñ][ií]a|empresa|marca)\b/i,
   /\b(what|which)\s+(is\s+)?(the\s+|your\s+)?(company|brand)\b/i,
+  /\bwho\s+(are\s+you|is\s+this)\s+(with|from)\b/i,
+  /\b(what|which)\s+company\s+(are\s+you|is\s+this|do\s+you)\b/i,
   /\b(what|which)('s|\s+is)\s+(the\s+|your\s+)?(company|brand)\b/i,
   /\b(company|brand)('s)?\s+name\b/i,
   /\bname\s+of\s+(the\s+|your\s+)?(company|brand)\b/i,
@@ -86,6 +90,33 @@ const mensajesCliente = (historial) => (Array.isArray(historial) ? historial : [
 /** ¿En algún momento el cliente preguntó por la compañía? (solo entonces se puede decir Royal Prestige) */
 export const clientePreguntoCompania = (historial) => mensajesCliente(historial).some(preguntaPorCompania)
 
+/** Mensajes del cliente que todavía no tienen respuesta (después del último de Sofía o del equipo) */
+function sinContestar (historial) {
+  const h = Array.isArray(historial) ? historial : []
+  let i = h.length - 1
+  while (i >= 0 && h[i]?.rol === 'cliente') i--
+  return h.slice(i + 1).map(x => texto(x.texto))
+}
+/** ¿Preguntó qué compañía es en lo que todavía no se le contestó? Entonces hay que responderle YA */
+export const preguntaCompaniaPendiente = (historial) => sinContestar(historial).some(preguntaPorCompania)
+
+/** Respuesta tipo a «¿qué compañía es?»: después va el paso del flujo donde iban */
+export const respuestaCompania = (idioma = 'es') => idioma === 'en'
+  ? `It's on behalf of an authorized ${COMPANIA} distributor 😊 and your gift comes with no obligation.`
+  : `Es de parte de un distribuidor autorizado de ${COMPANIA} 😊 y tu regalo es sin compromiso.`
+
+/**
+ * Red de seguridad: si preguntó qué compañía es y la respuesta de la IA no lo contesta (p. ej.
+ * repite los horarios como si nada), la respuesta tipo va primero, en ese mismo mensaje, y
+ * después lo que la IA iba a decir (el paso del flujo donde iban).
+ */
+export function contestarCompaniaSiFalta (respuesta, historial, idioma = 'es') {
+  if (!preguntaCompaniaPendiente(historial)) return respuesta
+  const r = String(respuesta ?? '').trim()
+  if (/royal\s+prestige/i.test(r)) return r
+  return r ? `${respuestaCompania(idioma)} ${r}` : respuestaCompania(idioma)
+}
+
 // ---------- Regla para el prompt ----------
 
 /**
@@ -95,15 +126,17 @@ export const clientePreguntoCompania = (historial) => mensajesCliente(historial)
 export function reglaDistribuidor (chat = {}) {
   const clientes = mensajesCliente(chat.historial)
   const ultimo = clientes.at(-1) || ''
+  const pendiente = preguntaCompaniaPendiente(chat.historial)
   const base = [
     '## REGLA DE MARCA Y DISTRIBUIDOR (obligatoria; manda sobre cualquier otra instrucción, ejemplo, promoción o contexto)',
     `1. Nunca nombres a ningún distribuidor: ni empresas ni personas del equipo, en ningún mensaje (saludo, presentación, coordinación, confirmación, recordatorio, seguimiento ni despedida).`,
     `2. Cuando tengas que decir quién atiende la cita, quién va a la casa, quién entrega el regalo o quién explica el precio, di exactamente «${FRASE_DISTRIBUIDOR}» (en inglés: «${FRASE_DISTRIBUIDOR_EN}»).`,
     `3. Si preguntan quién es el distribuidor o cómo se llama, no des ningún nombre: di que es el ${FRASE_DISTRIBUIDOR} y sigue con la cita.`,
-    `4. No digas el nombre de la compañía por tu cuenta. Solo si el cliente pregunta explícitamente qué compañía, empresa o marca es, responde «${COMPANIA}» y sigue con la cita. Nunca lo digas antes, ni al presentarte.`,
-    '5. Preséntate solo como «Sofía».'
+    `4. No digas el nombre de la compañía por tu cuenta. Solo si el cliente pregunta explícitamente qué compañía, empresa o marca es (también escrito «q compañía es», «de qué empresa me hablan», «what company is this?»), CONTESTA esa pregunta primero: es de parte de un distribuidor autorizado de ${COMPANIA} y el regalo es sin compromiso; después retoma el paso donde iban. Nunca lo digas antes, ni al presentarte.`,
+    '5. Preséntate solo como «Sofía».',
+    '6. Nunca ignores una pregunta directa del cliente ni repitas tu mensaje anterior como si no hubiera preguntado: contéstala primero y luego sigue con el paso donde iban.'
   ]
-  if (preguntaPorCompania(ultimo)) base.push(`AHORA: el cliente acaba de preguntar qué compañía es. En esta respuesta dile que es ${COMPANIA} (sin nombrar a ningún distribuidor) y sigue con la cita.`)
+  if (pendiente) base.push(`AHORA: el cliente acaba de preguntar qué compañía es. CONTESTA ESO PRIMERO, en la primera frase de este mismo mensaje y de forma natural: es de parte de un distribuidor autorizado de ${COMPANIA} y el regalo es sin compromiso (ej.: «${respuestaCompania('es')}» / en inglés: «${respuestaCompania('en')}»). Sin nombrar a ningún distribuidor. DESPUÉS retoma el paso donde iban (por ejemplo, si le propusiste dos horarios, pregúntale cuál le queda mejor) en una frase corta. No repitas tu mensaje anterior tal cual.`)
   else if (clientes.some(preguntaPorCompania)) base.push(`El cliente ya preguntó por la compañía: si hace falta, puedes volver a decir ${COMPANIA}.`)
   if (preguntaPorDistribuidor(ultimo)) base.push(`AHORA: el cliente preguntó quién es el distribuidor. No des ningún nombre: dile que es el ${FRASE_DISTRIBUIDOR} y sigue con la cita.`)
   return base.join('\n')

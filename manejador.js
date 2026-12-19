@@ -17,7 +17,7 @@ import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm }
 import { resolverWorkspaceInicial, zonaDelWorkspace, zonasDelWorkspace, nombreWorkspace } from './workspace.js'
 import { idPrivado } from './privado.js'
 import { detectarIdioma } from './idioma.js'
-import { sinNombresDistribuidor, clientePreguntoCompania, FRASE_DISTRIBUIDOR } from './marca.js'
+import { sinNombresDistribuidor, clientePreguntoCompania, contestarCompaniaSiFalta, FRASE_DISTRIBUIDOR } from './marca.js'
 
 const esGrupoOEspecial = (jid) =>
   !jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') || jid === 'status@broadcast'
@@ -447,6 +447,16 @@ export function crearManejador (io) {
       try { await io.escribiendo(jid, true) } catch {}
       const escribiendoDesde = Date.now()
       const r = await responder(jid)
+      // preguntó qué compañía es: nunca se ignora. Si la IA no lo contestó (p. ej. repitió los
+      // horarios), la respuesta tipo va primero en ese mismo mensaje y después el paso donde iban
+      {
+        const h = obtenerChat(jid)?.historial || []
+        const conCompania = contestarCompaniaSiFalta(r.texto, h, detectarIdioma(h))
+        if (conCompania !== (r.texto || '')) {
+          console.log(`[COMPANIA] ${idPrivado(jid)} respuesta tipo agregada (la IA no contestó la pregunta)`)
+          r.texto = conCompania
+        }
+      }
       // eligió la ruleta y su enlace quedó pendiente (no había URL): ahora sale con esta respuesta
       if (!r.ruleta) {
         const pendiente = enlaceRuletaPendiente(obtenerChat(jid))

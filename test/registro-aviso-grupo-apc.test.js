@@ -85,3 +85,19 @@ test('P06 APC (servicio royal-cita-ia-apc): registro desde el primer contacto, m
   assert.equal(avisos.length, 1, 'un solo aviso en todo el flujo: ' + JSON.stringify(avisos.map(a => a.texto.slice(0, 30))))
   assert.deepEqual([avisos[0].extras, avisos[0].sinDueno], [[], true])
 })
+
+test('P09 APC (servicio royal-cita-ia-apc): «Q compania es» en la elección de horario → contesta la compañía y retoma los horarios, sin nombrar al distribuidor', async () => {
+  almacen._reiniciarParaPruebas()
+  const JID = '15550909009@s.whatsapp.net'
+  fetchFalso()
+  const enviados = []
+  const m = crearManejador({ enviarTexto: async (j, t) => { enviados.push(t) }, escribiendo: async () => {}, dormir: async () => {}, avisar: async () => {}, esIdDelBot: () => false, esChatPropio: () => false, conectado: () => true })
+  almacen.crearOActualizarChat(JID, { estado: 'prospecto', telefono: '15550909009', nombreReal: 'Jose Prueba', zona: 'georgia', ciudad: 'Norcross', estadoUS: 'GA', eleccionRegalo: { opcion: 'sorpresa', t: Date.now() } })
+  const horarios = 'Tengo disponible el sábado a las 11:00 a. m. o el domingo a las 2:00 p. m. ¿Cuál te queda mejor?'
+  almacen.agregarAlHistorial(JID, 'bot', horarios, Date.now() - 60_000)
+  iaFalsa([textoIA(horarios)]) // la falla real: la IA repite los horarios
+  await m.procesar(mensaje({ jid: JID, id: 'qc1', texto: 'Q compania es', nombre: 'Jose' }), 'notify')
+  await m.contestar(JID)
+  assert.deepEqual(enviados, [`Es de parte de un distribuidor autorizado de Royal Prestige 😊 y tu regalo es sin compromiso. ${horarios}`])
+  assert.ok(!/Carlos|Aguirre|APC|Millenium/i.test(enviados[0]))
+})

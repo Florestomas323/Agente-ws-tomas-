@@ -202,7 +202,7 @@ test('R05 (b): ante «¿qué compañía es?» el prompt pide decir Royal Prestig
   await prospectoGeorgia(m, JID, 'Hola, ¿qué compañía es?')
   iaFalsa([textoIA('Es Royal Prestige 😊 En la cita el distribuidor autorizado de la compañía te muestra todo con calma. ¿Cuál es tu nombre?')])
   await m.contestar(JID)
-  assert.match(sistemas[0], /AHORA: el cliente acaba de preguntar qué compañía es\. En esta respuesta dile que es Royal Prestige/)
+  assert.match(sistemas[0], /AHORA: el cliente acaba de preguntar qué compañía es\. CONTESTA ESO PRIMERO[^\n]*distribuidor autorizado de Royal Prestige y el regalo es sin compromiso/)
   assert.ok(sinNombresPrompt(sistemas[0]))
   const texto = alCliente(salida, JID)
   assert.match(texto, /Es Royal Prestige/)
