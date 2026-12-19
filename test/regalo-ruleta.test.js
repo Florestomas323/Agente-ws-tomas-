@@ -384,3 +384,87 @@ test('G12: responder "la ruleta" o "surprise" va a Sonnet (usa herramienta), no 
   const regreso = elegirRuta({ historial: [{ rol: 'cliente', texto: 'Hola, participé en la ruleta y gané: Licuadora (código 7KQ2MX)' }], citas: [] }, config)
   assert.equal(regreso.modelo, config.modelo)
 })
+
+// ---------- regreso con segunda frase («Quiero agendar mi cita…») ----------
+
+const JID3 = '15550707037@s.whatsapp.net' // chat propio: ningún temporizador de otra prueba lo contesta
+const TEL3 = '15550707037'
+const JID4 = '15550707047@s.whatsapp.net'
+const TEL4 = '15550707047'
+const JID5 = '15550707057@s.whatsapp.net'
+const TEL5 = '15550707057'
+const REGRESO_ES = (premio, codigo) => `Hola, participé en la ruleta y gané: ${premio} (código ${codigo}). Quiero agendar mi cita para recibir mi regalo.`
+const REGRESO_EN = (premio, codigo) => `Hi, I played the roulette and won: ${premio} (code ${codigo}). I want to schedule my appointment to receive my gift.`
+
+test('G15: el regreso completo (con la segunda frase) se reconoce en español e inglés, con o sin punto, saltos de línea o espacios extra', () => {
+  const esperado = (nombre) => ({ nombre, codigo: '7KQ2MX', origen: 'ruleta', pideCita: true })
+  assert.deepEqual(ruleta.leerRegresoRuleta(REGRESO_ES('Cuchillo', '7KQ2MX')), esperado('Cuchillo'))
+  assert.deepEqual(ruleta.leerRegresoRuleta(REGRESO_EN('Knife', '7KQ2MX')), esperado('Knife'))
+  for (const variante of [
+    'Hola, participé en la ruleta y gané: Tazas de café (código 7KQ2MX). Quiero agendar mi cita para recibir mi regalo',
+    'Hola, participé en la ruleta y gané: Tazas de café (código 7KQ2MX)\nQuiero agendar mi cita para recibir mi regalo.',
+    '  Hola,   participé en la ruleta y gané:   Tazas de café   (código   7KQ2MX) .\n\n Quiero agendar   mi cita para recibir mi regalo.  ',
+    'Hola, participé en la ruleta y gané: Tazas de café (código 7KQ2MX) Quiero agendar mi cita para recibir mi regalo'
+  ]) assert.deepEqual(ruleta.leerRegresoRuleta(variante), esperado('Tazas de café'), JSON.stringify(variante))
+  for (const variante of [
+    'Hi, I played the roulette and won: 3 tazones (code 7KQ2MX). I want to schedule my appointment to receive my gift',
+    'Hi, I played the roulette and won: 3 tazones (code 7KQ2MX)\r\nI want to schedule my appointment to receive my gift.',
+    'Hi,  I played the roulette and won:  3 tazones  ( code 7KQ2MX ).   I want to schedule my appointment to receive my gift.'
+  ]) assert.deepEqual(ruleta.leerRegresoRuleta(variante), esperado('3 tazones'), JSON.stringify(variante))
+  // el formato anterior (sin segunda frase) sigue valiendo, sin marcar que pide cita
+  assert.deepEqual(ruleta.leerRegresoRuleta('Hola, participé en la ruleta y gané: Tabla (código 7KQ2MX)'), { nombre: 'Tabla', codigo: '7KQ2MX', origen: 'ruleta' })
+})
+
+test('G16: al recibir el regreso completo, Sofía registra el premio y va directo a la cita: sin volver a preguntar ruleta/sorpresa ni mandar enlace', async () => {
+  for (const [idioma, J, T] of [['es', JID3, TEL3], ['en', JID4, TEL4]]) {
+    const texto = idioma === 'es' ? REGRESO_ES('Cuchillo', ruleta.codigoRuleta(T)) : REGRESO_EN('Knife', ruleta.codigoRuleta(T))
+    almacen._reiniciarParaPruebas()
+    ajustes.ofertas = []
+    ajustes.ruletaUrl = URL_QA // con URL lista: aun así no se manda otro enlace
+    const llamadas = fetchFalso()
+    // prospecto que había elegido ruleta pero el enlace le llegó por otro lado (no consta como enviado)
+    almacen.crearOActualizarChat(J, { estado: 'prospecto', zona: 'qa-alpha-tx', ciudad: 'Dallas', estadoUS: 'TX', telefono: T, nombreReal: 'Ana', eleccionRegalo: { opcion: 'ruleta', t: Date.now() } })
+    almacen.fijarWorkspace(J, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+    const respuesta = idioma === 'es'
+      ? '¡Felicidades por tu cuchillo! 🎉 Te lo llevamos en la visita a tu casa. ¿Te queda mejor el jueves a las 6 de la tarde o el sábado a las 11 de la mañana?'
+      : 'Congratulations on your knife! 🎉 We will bring it to your in-home visit. Would Thursday at 6 pm or Saturday at 11 am work better?'
+    const sis = iaFalsa([textoIA(respuesta)])
+    const salida = io()
+    const m = crearManejador(salida)
+    await m.procesar(mensaje({ jid: J, id: 'g16-' + idioma, texto }), 'notify')
+    await m.contestar(J) // antes que el temporizador: así la respuesta sale en esta prueba
+    const chat = almacen.obtenerChat(J)
+    assert.equal(chat.regalo.pideCita, true)
+    assert.ok(salida.avisos.some(a => /giró la ruleta y ganó/.test(a.texto)), 'aviso al grupo')
+    await vaciarCrm()
+    assert.ok(llamadas.some(l => l.body?.answers?.premio_ruleta === chat.regalo.nombre), 'Royal Sales IA')
+    const s = sis.at(-1)
+    assert.match(s, /pasa directo a la cita: usa consultar_disponibilidad \(presencial\) y propónle las dos sugerencias/)
+    assert.match(s, /Ya pidió agendar su cita para recibir su regalo/)
+    assert.match(s, /NO le vuelvas a preguntar si quiere ruleta o premio sorpresa ni le mandes otro enlace/)
+    assert.doesNotMatch(s, /Todavía no sabe cómo quiere su regalo/)
+    assert.doesNotMatch(s, /su enlace personal YA está listo/)
+    if (idioma === 'en') assert.match(s, /INGLÉS/)
+    assert.deepEqual(salida.enviados, [respuesta], 'una respuesta, sin enlace de la ruleta')
+  }
+})
+
+test('G17: regreso sin ciudad pide ciudad y ZIP para la visita; con cita ya agendada recuerda esa cita y no agenda otra', async () => {
+  almacen._reiniciarParaPruebas()
+  ajustes.ofertas = []
+  fetchFalso()
+  almacen.crearOActualizarChat(JID5, { estado: 'prospecto', telefono: TEL5 })
+  almacen.fijarWorkspace(JID5, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+  let sis = iaFalsa([textoIA('¡Felicidades! 🎉 Para llevarte tu premio a casa, ¿en qué ciudad vives y cuál es tu código postal?')])
+  const m = crearManejador(io())
+  await m.procesar(mensaje({ jid: JID5, id: 'g17a', texto: REGRESO_ES('Espumador', ruleta.codigoRuleta(TEL5)) }), 'notify')
+  await m.contestar(JID5)
+  assert.match(sis.at(-1), /pasa directo a la cita: pídele su ciudad y código postal/)
+  assert.doesNotMatch(sis.at(-1), /Todavía no sabe cómo quiere su regalo/)
+
+  almacen.agregarCita({ id: 'cita-g17', chatId: JID5, estado: 'agendada', inicio: new Date(Date.now() + 86400_000).toISOString(), fin: new Date(Date.now() + 88800_000).toISOString(), modalidad: 'presencial', direccion: '1 Main St' })
+  almacen.agregarAlHistorial(JID5, 'cliente', '¿Entonces me lo llevan?')
+  sis = iaFalsa([textoIA('¡Sí! Te lo llevamos en tu cita 😊')])
+  await m.contestar(JID5)
+  assert.match(sis.at(-1), /Ya tiene cita: celébralo en una frase y recuérdale que su premio se lo llevan en esa cita/)
+})

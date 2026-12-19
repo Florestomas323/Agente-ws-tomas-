@@ -164,14 +164,31 @@ export function mecanicaPropia (chat) {
  * había URL). '' si no hay nada pendiente. Sale solo en la siguiente respuesta de Sofía.
  */
 export function enlaceRuletaPendiente (chat) {
-  if (!chat || chat.eleccionRegalo?.opcion !== 'ruleta' || chat.ruletaEnviada || mecanicaPropia(chat)) return ''
+  if (!chat || chat.eleccionRegalo?.opcion !== 'ruleta' || chat.ruletaEnviada || chat.regalo || mecanicaPropia(chat)) return ''
   return enlaceRuleta(telefonoRuleta(chat))
+}
+
+/**
+ * Volvió de la ruleta con su premio: celebrar en una frase y, en ese mismo mensaje, ir directo a
+ * sacar la cita en su casa (donde se le entrega el premio), con el flujo normal de citas.
+ */
+function instruccionRegresoRuleta (chat, citas) {
+  const pidio = chat.regalo?.pideCita ? 'Ya pidió agendar su cita para recibir su regalo: tómalo como que acepta la visita (usa acepto_demostracion). ' : ''
+  const base = `Su premio se lo entrega el ${FRASE_DISTRIBUIDOR} en la cita en su casa, compre o no. Ya giró la ruleta: NO le vuelvas a preguntar si quiere ruleta o premio sorpresa ni le mandes otro enlace. `
+  if (citas.length) return base + 'Ya tiene cita: celébralo en una frase y recuérdale que su premio se lo llevan en esa cita (día y hora). No agendes otra.'
+  const paso = !chat.ciudad && !chat.zona
+    ? 'pídele su ciudad y código postal para apartar la visita en su casa'
+    : !chat.ciudad
+      ? 'confirma su ciudad y código postal con guardar_ubicacion y, con eso, propón dos horarios'
+      : 'usa consultar_disponibilidad (presencial) y propónle las dos sugerencias concretas para la visita en su casa'
+  return base + pidio + `Celébralo en UNA frase corta y, en ese MISMO mensaje, pasa directo a la cita: ${paso}. No te quedes solo celebrando; sigue los pasos normales de la cita (dirección completa recién al aceptar un horario, pareja si es posible, agendar_cita). Si de verdad no puede presencial o vive fuera de las zonas, ofrece Google Meet y dile que el regalo se lo enviamos a su casa después de la videollamada.`
 }
 
 /** Contexto para Sofía sobre el regalo de bienvenida (ruleta o premio sorpresa) */
 function contextoEleccionRegalo (chat, citas) {
   const e = chat.eleccionRegalo
   if (mecanicaPropia(chat)) return ''
+  if (chat.regalo?.origen === 'ruleta') return '' // ya giró: las instrucciones van con su premio
   if (!e) {
     if (chat.regalo || citas.length) return ''
     return 'Todavía no sabe cómo quiere su regalo de bienvenida. En cuanto sepas su nombre (antes de pedir su ciudad), pregúntale en UNA frase corta si prefiere girar la ruleta 🎡 o un premio sorpresa que le llevamos a su casa; las dos opciones se entregan en la cita en su casa, compre o no. Cuando elija, usa guardar_eleccion_regalo. Si su respuesta es ambigua, vuelve a preguntar UNA sola vez con una frase corta; si sigue sin elegir, usa guardar_eleccion_regalo con "sin_elegir" y sigue con la cita. No describas ni prometas premios concretos.'
@@ -229,7 +246,7 @@ function sistema (chat, { seguimiento = false } = {}) {
     chat.regalo ? `Regalo que obtuvo en ${chat.regalo.origen === 'ruleta' ? 'la ruleta' : '"' + (ofertaOriginal?.nombre || 'la promoción') + '"'}: ${chat.regalo.nombre}${chat.regalo.codigo ? ' (código ' + chat.regalo.codigo + ')' : ''}.` +
       (chat.regalo.duplicado || chat.regalo.codigoNoCoincide
         ? ` OJO: ${chat.regalo.codigoNoCoincide ? 'ese código no corresponde a su número' : 'ese código ya lo había usado otra persona'}. No confirmes el regalo; dile con amabilidad que el equipo lo revisa y sigue con la cita.`
-        : ` Celébralo en una frase y sigue con la coordinación de su cita.${chat.regalo.origen === 'ruleta' ? ' Su premio se lo entrega el ' + FRASE_DISTRIBUIDOR + ' en la cita en su casa, compre o no.' : ''} Si es por Meet, el regalo se lo enviamos a su casa después de la videollamada.`) : '',
+        : chat.regalo.origen === 'ruleta' ? ' ' + instruccionRegresoRuleta(chat, citas) : ' Celébralo en una frase y sigue con la coordinación de su cita. Si es por Meet, el regalo se lo enviamos a su casa después de la videollamada.') : '',
     contextoEleccionRegalo(chat, citas)
   ].filter(Boolean).join('\n')
 

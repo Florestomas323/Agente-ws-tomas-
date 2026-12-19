@@ -62,10 +62,12 @@ export function enlaceRuleta (telefono, base = urlRuleta()) {
 }
 
 /**
- * Mensaje con el que el cliente vuelve de la ruleta:
- *   «Hola, participé en la ruleta y gané: <PREMIO> (código <CODIGO>)»
- *   «Hi, I played the roulette and won: <PRIZE> (code <CODE>)» (y variantes: wheel, spun, took part)
- * @returns {{nombre:string, codigo:string, origen:'ruleta'}|null}
+ * Mensaje con el que el cliente vuelve de la ruleta (lo que siga después del código, como
+ * «Quiero agendar mi cita para recibir mi regalo.», no estorba; saltos de línea y espacios extra tampoco):
+ *   «Hola, participé en la ruleta y gané: <PREMIO> (código <CODIGO>). Quiero agendar mi cita para recibir mi regalo.»
+ *   «Hi, I played the roulette and won: <PRIZE> (code <CODE>). I want to schedule my appointment to receive my gift.»
+ *   (y variantes: wheel, spun, took part)
+ * @returns {{nombre:string, codigo:string, origen:'ruleta', pideCita?:true}|null}
  */
 export function leerRegresoRuleta (texto) {
   const t = String(texto || '').replace(/\s+/g, ' ').trim()
@@ -76,5 +78,6 @@ export function leerRegresoRuleta (texto) {
   if (!m) return null
   const nombre = m[1].replace(/^(un|una|el|la|a|an|the)\s+/i, '').replace(/[.,;:!¡\s]+$/, '').trim()
   if (!nombre || nombre.length > 80 || !/\p{L}{2}/u.test(nombre)) return null
-  return { nombre, codigo: m[2].toUpperCase(), origen: 'ruleta' }
+  const pideCita = /\b(quiero|quisiera|deseo)\s+agendar|agendar\s+mi\s+cita|\b(want|would\s+like)\s+to\s+(schedule|book)|(schedule|book)\s+my\s+appointment/i.test(t.slice(m.index + m[0].length))
+  return { nombre, codigo: m[2].toUpperCase(), origen: 'ruleta', ...(pideCita ? { pideCita: true } : {}) }
 }
