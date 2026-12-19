@@ -11,7 +11,9 @@ const soloDigitos = (s) => (s || '').replace(/\D/g, '')
 export const config = {
   // Secretos (se ponen en Railway → Variables)
   anthropicKey: env.ANTHROPIC_API_KEY || '',
-  modelo: env.MODELO_IA || 'claude-sonnet-5-5',
+  modelo: env.MODELO_IA || 'claude-sonnet-5-5',              // Sonnet: precio, objeciones, citas y todo lo dudoso
+  modeloSimple: (env.MODELO_IA_SIMPLE || 'claude-haiku-5-5').trim(), // Haiku 5.5: saludos y respuestas simples
+  enrutarModelos: !/^(0|no|false|off)$/i.test((env.ENRUTAR_MODELOS || '').trim()), // ENRUTAR_MODELOS=off → todo a MODELO_IA
   numeroWhatsApp: soloDigitos(env.NUMERO_WHATSAPP), // el número que vas a vincular, con código de país (1...)
   numeroAvisos: soloDigitos(env.NUMERO_AVISOS),     // a dónde te llegan los avisos; vacío = "mensaje a ti mismo"
   panelClave: env.PANEL_CLAVE || '',

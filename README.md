@@ -54,7 +54,9 @@ En console.anthropic.com → **API Keys** → **Create Key**. Cópiala; la usar�
 | `NUMERO_AVISOS` | *(opcional)* número donde quieres los avisos. Vacío = te llegan al chat “Tú” (mensaje a ti mismo) |
 | `CALENDARIO_URL` | *(paso 5)* URL del Apps Script |
 | `CALENDARIO_CLAVE` | *(paso 5)* la clave que pongas en el Apps Script |
-| `MODELO_IA` | *(opcional)* por defecto `claude-sonnet-5-5` |
+| `MODELO_IA` | *(opcional)* modelo para precio, objeciones, citas y todo lo dudoso. Por defecto `claude-sonnet-5-5` |
+| `MODELO_IA_SIMPLE` | *(opcional)* modelo para saludos y respuestas simples. Por defecto `claude-haiku-5-5` (Haiku 5.5) |
+| `ENRUTAR_MODELOS` | *(opcional)* `off` para que todo lo conteste `MODELO_IA`, como antes. Por defecto encendido |
 | `CALENDARIO_URL` y `CALENDARIO_CLAVE` | el puente con Google Calendar (`Code.gs`): crea cada cita en tu calendario, con Angy invitada y su enlace único de Meet |
 | `ROYAL_SALES_URL` | dirección de Royal Sales IA (por ejemplo `https://royal-sales-ia.vercel.app`) |
 | `CRM_CLAVE_IMPACT` | clave de integración del workspace **Impact Enterprises** (Texas y clientes de otros estados) |
@@ -152,6 +154,18 @@ Se actualiza sola cada pocos segundos mientras la tienes abierta.
 ## Cuidados con WhatsApp
 Baileys no es la API oficial; WhatsApp puede bloquear números que usan automatización. Este bot está hecho para bajar ese riesgo: **solo contesta a quien te escribe primero**, simula que está escribiendo, espera entre mensajes, no manda mensajes masivos y tiene un límite diario por chat. Aun así, no lo uses para enviar promociones en masa.
 
+## Qué modelo contesta cada mensaje
+Antes de cada respuesta, `ruta.js` mira **solo ese chat** (los mensajes sin contestar, lo último que dijo el bot y si hay cita por confirmar) y elige el modelo con reglas fijas en español e inglés, sin gastar una llamada extra a la IA:
+
+| Mensaje del cliente | Modelo |
+|---|---|
+| Saludo, agradecimiento, despedida, emoji o sticker, confirmación corta («ok», «sí») sin negociación abierta, pregunta directa («¿quién eres?», «¿de qué empresa son?») | Haiku (`MODELO_IA_SIMPLE`) |
+| Precio o costo, objeciones («lo pienso», «no tengo tiempo»), agendar, días u horas, disponibilidad, reagendar, cancelar, quejas, ciudad o código postal, números, regalo o código, pedir un asesor | Sonnet (`MODELO_IA`) |
+| Mensaje corto («sí», «a las 5», «gracias») cuando el bot acaba de proponer horarios, pedir ciudad o hablar de la cita; cita con recordatorio por confirmar | Sonnet |
+| Mensaje largo, 3+ mensajes seguidos, foto/video/documento, audio que no se pudo transcribir, cualquier cosa que no encaje | Sonnet (ante la duda, Sonnet) |
+
+Haiku recibe las mismas instrucciones y herramientas del workspace del chat, pero no ejecuta ninguna: si quiere usar una (ubicación, horarios, cita…), si falla o no termina con un texto, se descarta su intento sin enviar nada y contesta Sonnet. Los seguimientos y el resumen para Tomás siguen con Sonnet. Las notas de voz se transcriben igual que siempre (OpenAI) y el texto transcrito pasa por las mismas reglas. En los logs queda una línea `[RUTA-IA]` con el chat abreviado, el modelo y el motivo (nunca el texto del cliente).
+
 ## Costos aproximados
 - Railway Hobby: unos $5 al mes.
 - IA: unos centavos por conversación con pocos prospectos al día.
@@ -172,6 +186,7 @@ Baileys no es la API oficial; WhatsApp puede bloquear números que usan automati
 | `zonas.js` | Zonas por estado: detección por anuncio y ciudad |
 | `crm.js` | Mantiene al día el CRM de cada zona (con reintentos) |
 | `audio.js` | Transcribe las notas de voz (OpenAI) |
+| `ruta.js` | Elige el modelo de cada respuesta (Haiku o Sonnet) con reglas fijas, sin llamar a la IA |
 | `panel.js` | Servidor de la app y sus datos |
 | `app.html` | La app (pantallas Hoy, Chats, Citas, Ajustes) |
 | `icono.js` | Ícono de la app |

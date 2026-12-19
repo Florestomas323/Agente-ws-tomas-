@@ -11,6 +11,8 @@ import {
 } from './zonas.js'
 import { zonaDelWorkspace, workspaceDeZona, zonasDelWorkspace } from './workspace.js'
 import { detectarIdioma, reglaIdioma } from './idioma.js'
+import { elegirRuta } from './ruta.js'
+import { idPrivado } from './privado.js'
 
 let clienteIA = null
 export function usarClienteIA (c) { clienteIA = c } // para pruebas
@@ -233,7 +235,16 @@ export async function responder (chatId, opciones = {}) {
     return { texto: r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim() }
   }
 
-  const resultado = { texto: '' }
+  // Enrutamiento: Haiku para saludos y respuestas simples; Sonnet para todo lo demás.
+  // Solo se mira el chat de ESTE cliente (su historial y sus citas): nada de otros tenants.
+  const ruta = elegirRuta({ historial: chat.historial, citas: citasVigentes(chatId), aceptoDemo: chat.aceptoDemo }, config)
+  console.log(`[RUTA-IA] ${idPrivado(chatId)} ruta=${ruta.nivel} modelo=${ruta.modelo} motivo=${ruta.motivo}${ruta.audio ? ' origen=nota_de_voz' : ''}`)
+  if (ruta.nivel === 'simple') {
+    const simple = await intentarSimple(chatId, mensajes)
+    if (simple) return { ...simple, ruta: { modelo: config.modeloSimple, motivo: ruta.motivo } }
+  }
+
+  const resultado = { texto: '', ruta: { modelo: config.modelo, motivo: ruta.nivel === 'simple' ? 'escalado_desde_simple' : ruta.motivo } }
   for (let vuelta = 0; vuelta < 6; vuelta++) {
     const r = await ia().messages.create({
       model: config.modelo,
@@ -265,6 +276,34 @@ export async function responder (chatId, opciones = {}) {
     mensajes.push({ role: 'user', content: respuestas })
   }
   return resultado
+}
+
+/**
+ * Un intento con el modelo simple (Haiku). Recibe las mismas instrucciones y herramientas que
+ * Sonnet, pero NO ejecuta ninguna: si quiere usar una (ubicación, horarios, cita…), si falla o si
+ * no termina con un texto, devuelve null y responder() sigue con Sonnet desde cero. Como aquí no
+ * se envía nada ni se toca el chat, el mensaje no se pierde y no hay respuestas duplicadas.
+ */
+async function intentarSimple (chatId, mensajes) {
+  const escalar = (motivo) => { console.log(`[RUTA-IA] ${idPrivado(chatId)} escala a modelo=${config.modelo} motivo=${motivo}`); return null }
+  let r
+  try {
+    r = await ia().messages.create({
+      model: config.modeloSimple,
+      max_tokens: 700,
+      system: sistema(obtenerChat(chatId)),
+      tools: HERRAMIENTAS,
+      messages: mensajes.map(m => ({ ...m }))
+    }, { timeout: 30_000, maxRetries: 1 }) // si Haiku tarda o falla, mejor pasar pronto a Sonnet
+  } catch (e) {
+    return escalar('error_modelo_simple' + (e?.status ? '_' + e.status : ''))
+  }
+  const content = Array.isArray(r?.content) ? r.content : []
+  if (r?.stop_reason === 'tool_use' || content.some(b => b.type === 'tool_use')) return escalar('requiere_herramientas')
+  if (r?.stop_reason !== 'end_turn' && r?.stop_reason !== 'stop_sequence') return escalar('fin_' + (r?.stop_reason || 'desconocido'))
+  const texto = content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+  if (!texto) return escalar('sin_texto')
+  return { texto }
 }
 
 /** Resumen corto del chat para Tomás (cuando toma la conversación) */
