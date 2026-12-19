@@ -7,6 +7,7 @@ import { DateTime } from 'luxon'
 import { config, ajustes } from './config.js'
 import { listarCitas, agregarCita, actualizarCita } from './almacen.js'
 import { zonaHorariaDe, quienAtiende, nombreEstado } from './zonas.js'
+import { FRASE_DISTRIBUIDOR, sinNombresDistribuidor } from './marca.js'
 
 const DIAS = ['', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
 export const zonaBase = () => ajustes.zonaHoraria || 'America/Chicago'
@@ -209,8 +210,9 @@ export async function crearCita ({ chatId, telefono, nombre, inicioISO, direccio
     telefono ? `WhatsApp: +${telefono}  (https://wa.me/${telefono})` : '',
     esMeet ? 'Modalidad: Google Meet' : `Modalidad: presencial\nDirección: ${direccion}`,
     ciudad ? `Ciudad: ${ciudad}${estadoUS ? ', ' + nombreEstado(estadoUS) : ''}` : '',
-    `Atiende: ${atiende}`,
-    notas ? `Notas: ${notas}` : '',
+    // regla de marca: el evento no nombra al distribuidor (el campo interno `atiende` sí se guarda, mide el cupo)
+    `Atiende: ${FRASE_DISTRIBUIDOR}`,
+    notas ? `Notas: ${sinNombresDistribuidor(notas, { nombresCliente: [nombre] })}` : '',
     extraDescripcion,
     '',
     'Agendada por Sofía (Royal Cita IA).'

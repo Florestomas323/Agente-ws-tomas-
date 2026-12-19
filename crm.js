@@ -19,6 +19,7 @@ import {
 } from './almacen.js'
 import { claveDeWorkspace, modoMultiTenant, workspacePorId, nombreWorkspace, ruteoEstricto } from './workspace.js'
 import { idPrivado } from './privado.js'
+import { FRASE_DISTRIBUIDOR, sinNombresDistribuidor } from './marca.js'
 
 const urlBase = () => (process.env.ROYAL_SALES_URL || '').trim().replace(/\/+$/, '')
 const ESPERAS_MIN = [1, 2, 5, 15, 30, 60, 120, 240, 480, 720]
@@ -107,8 +108,8 @@ export function citaParaCrm (cita, citaTexto) {
       `Agendada por Sofía (WhatsApp): ${citaTexto || cita.inicio}`,
       `Modalidad: ${modalidadTexto(cita)}${cita.meetEnlace ? ' — ' + cita.meetEnlace : ''}`,
       cita.direccion ? `Dirección: ${cita.direccion}` : '',
-      `Atiende: ${cita.atiende || 'Tomás'}`,
-      cita.notas ? `Notas: ${cita.notas}` : ''
+      `Atiende: ${FRASE_DISTRIBUIDOR}`, // regla de marca: sin nombres de distribuidor
+      cita.notas ? `Notas: ${sinNombresDistribuidor(cita.notas, { nombresCliente: [cita.nombre] })}` : ''
     ].filter(Boolean).join('\n'), 1500)
   }
 }
