@@ -2,6 +2,17 @@
 
 El bot se presenta **solo como Sofía** (sin decir "asistente virtual"). **Regla de marca (todos los workspaces):** nunca nombra a un distribuidor; para decir quién atiende o entrega usa *"distribuidor autorizado de la compañía"*, y la compañía (*Royal Prestige*) solo la dice si el prospecto pregunta explícitamente cuál es. La regla vive en `marca.js`: va primero en el prompt del sistema y además filtra cada texto que sale al prospecto y al grupo. Su único objetivo es **agendar citas de 30 a 40 minutos**: primero presencial y, si no se puede, por Google Meet. Si preguntan el precio, dice que hay financiamiento desde $50 al mes y también cash, e invita a la cita. Por aceptar la cita, el cliente recibe un regalo premium para su cocina (por Meet, se le envía a su casa después de la demo). Si alguien le pregunta en serio si es una IA, no lo niega. Si preguntan qué compañía es (también «q compañía es», «¿de qué empresa me hablan?», «what company is this?»), Sofía **lo contesta primero, en ese mismo mensaje**: «Es de parte de un distribuidor autorizado de Royal Prestige 😊 y tu regalo es sin compromiso.» (en inglés, «It's on behalf of an authorized Royal Prestige distributor 😊 and your gift comes with no obligation.»). Después retoma el paso donde iban. Si la IA no la contestó, esa frase se agrega al inicio de su mensaje (log `[COMPANIA]`).
 
+**Objeción «mala experiencia anterior»** (`objeciones.js`), por ejemplo «No gracias, la otra vez me hicieron lo mismo, había ganado y vino el vendedor pero nunca me entregó nada» o «last time… the salesperson came but never delivered anything». Aunque empiece con «No gracias», es una objeción y no un no definitivo. Se maneja así:
+- El turno va a Sonnet (motivo `mala_experiencia`) y el prompt lleva una instrucción «AHORA».
+- Sofía contesta en este orden:
+  1. Empatía.
+  2. Garantía de que el distribuidor o la distribuidora autorizada que lo visite **sí** le entrega el regalo que ganó.
+  3. Que somos una oficina muy seria en eso.
+  4. Retoma la cita con una pregunta suave, sin presionar.
+- La primera vez que lo cuenta, `marcar_no_interesado` se rechaza (log `[OBJECION]`). Si lo repite después de la garantía, o pide en el mismo mensaje que no le escriban más, el «no» sí se respeta.
+- Respuesta tipo en español: «¡Qué mal que hayas pasado por eso! 😔 Te entiendo. Con nosotros es diferente: el distribuidor o la distribuidora autorizada que te visite SÍ te entrega el regalo que ganaste, ahí mismo en la cita. Somos una oficina muy seria en eso. ¿Te parece si te aparto la visita y lo compruebas?»
+- En inglés: «I'm so sorry you went through that 😔 I understand. With us it's different: the authorized distributor who visits you WILL hand you the gift you won, right there at the appointment. We're a very serious office about that. Would you like me to save the visit so you can see it for yourself?»
+
 Contesta solo a las personas que te escriben desde tus campañas de Facebook/Instagram, las califica, les ofrece horarios libres de tu Google Calendar y agenda la demostración. Cuando agenda o cuando necesita que tú intervengas, te avisa por WhatsApp.
 
 Todo se instala desde el iPhone: **GitHub** (código) → **Railway** (servidor 24/7, unos $5 al mes) → **Google Apps Script** (conexión con tu calendario, gratis).

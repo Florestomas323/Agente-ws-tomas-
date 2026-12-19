@@ -13,6 +13,7 @@ import { zonaDelWorkspace, workspaceDeZona, zonasDelWorkspace } from './workspac
 import { detectarIdioma, reglaIdioma } from './idioma.js'
 import { reglaDistribuidor, FRASE_DISTRIBUIDOR } from './marca.js'
 import { elegirRuta } from './ruta.js'
+import { notaMalaExperiencia, primeraMalaExperiencia } from './objeciones.js'
 import { idPrivado } from './privado.js'
 import { urlRuleta, enlaceRuleta, codigoRuleta, textoEleccion, telefonoRuleta } from './ruleta.js'
 
@@ -348,7 +349,8 @@ function sistema (chat, { seguimiento = false } = {}) {
       (chat.regalo.duplicado || chat.regalo.codigoNoCoincide
         ? ` OJO: ${chat.regalo.codigoNoCoincide ? 'ese código no corresponde a su número' : 'ese código ya lo había usado otra persona'}. No confirmes el regalo; dile con amabilidad que el equipo lo revisa y sigue con la cita.`
         : chat.regalo.origen === 'ruleta' ? ' ' + instruccionRegresoRuleta(chat, citas) : ' Celébralo en una frase y sigue con la coordinación de su cita. Si es por Meet, el regalo se lo enviamos a su casa después de la videollamada.') : '',
-    contextoEleccionRegalo(chat, citas)
+    contextoEleccionRegalo(chat, citas),
+    notaMalaExperiencia(chat.historial || [])
   ].filter(Boolean).join('\n')
 
   const bloqueZonas = listado
@@ -710,6 +712,12 @@ async function ejecutar (nombre, entrada, chat, resultado) {
   }
 
   if (nombre === 'marcar_no_interesado') {
+    // «No gracias, la otra vez… nunca me entregó nada» es una objeción, no un «no» definitivo:
+    // la primera vez que la cuenta se contesta (empatía + garantía) en lugar de cerrar el chat.
+    if (primeraMalaExperiencia(chat.historial || [])) {
+      console.log('[OBJECION] mala_experiencia: marcar_no_interesado rechazado (primera vez)')
+      return { ok: false, nota: 'NO lo marques como no interesado todavía: contó una mala experiencia anterior, es una objeción. Contéstale con empatía («qué mal que hayas pasado por eso»), garantízale que el distribuidor o la distribuidora autorizada que lo visite SÍ le entrega el regalo que ganó, dile que somos una oficina muy seria en eso y retoma la cita con una pregunta suave, sin presionar.' }
+    }
     crearOActualizarChat(chat.id, { noInteresado: Date.now() })
     marcarAvance(chat.id, 'no_interesado', 'No interesado')
     resultado.noInteresado = { motivo: entrada.motivo || '' }

@@ -101,3 +101,24 @@ test('P09 APC (servicio royal-cita-ia-apc): «Q compania es» en la elección de
   assert.deepEqual(enviados, [`Es de parte de un distribuidor autorizado de Royal Prestige 😊 y tu regalo es sin compromiso. ${horarios}`])
   assert.ok(!/Carlos|Aguirre|APC|Millenium/i.test(enviados[0]))
 })
+
+test('P10 APC (servicio royal-cita-ia-apc): mala experiencia anterior → no se cierra como no interesado; empatía, garantía y retoma la cita', async () => {
+  almacen._reiniciarParaPruebas()
+  const JID = '15550909010@s.whatsapp.net'
+  fetchFalso()
+  const enviados = []
+  const sistemas = []
+  const m = crearManejador({ enviarTexto: async (j, t) => { enviados.push(t) }, escribiendo: async () => {}, dormir: async () => {}, avisar: async () => {}, esIdDelBot: () => false, esChatPropio: () => false, conectado: () => true })
+  almacen.crearOActualizarChat(JID, { estado: 'prospecto', telefono: '15550909010', nombreReal: 'Jose Prueba', zona: 'georgia', ciudad: 'Norcross', estadoUS: 'GA', eleccionRegalo: { opcion: 'sorpresa', t: Date.now() } })
+  almacen.agregarAlHistorial(JID, 'bot', 'Tengo disponible el sábado a las 11:00 a. m. o el domingo a las 2:00 p. m. ¿Cuál te queda mejor?', Date.now() - 60_000)
+  const respuesta = '¡Qué mal que hayas pasado por eso! 😔 Te entiendo. Con nosotros es diferente: el distribuidor o la distribuidora autorizada que te visite SÍ te entrega el regalo que ganaste, ahí mismo en la cita. Somos una oficina muy seria en eso. ¿Te parece si te aparto la visita y lo compruebas?'
+  const guion = [herramienta('marcar_no_interesado', {}), textoIA(respuesta)]
+  let i = 0
+  usarClienteIA({ messages: { create: async (p) => { sistemas.push(p.system); return guion[Math.min(i++, guion.length - 1)] } } })
+  await m.procesar(mensaje({ jid: JID, id: 'me1', texto: 'No gracias, la otra vez me hicieron lo mismo, había ganado también y sí vino el vendedor pero nunca me entregó nada', nombre: 'Jose' }), 'notify')
+  await m.contestar(JID)
+  assert.match(sistemas[0], /AHORA: el cliente cuenta una MALA EXPERIENCIA ANTERIOR/)
+  assert.equal(almacen.obtenerChat(JID).noInteresado, undefined)
+  assert.deepEqual(enviados, [respuesta])
+  assert.ok(!/Carlos|Aguirre|APC|Millenium/i.test(enviados[0]))
+})
