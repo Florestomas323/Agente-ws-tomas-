@@ -288,29 +288,85 @@ test('P05: sincronizarProspecto registra al prospecto aunque todavía no tenga z
   assert.equal(cola[0].workspaceId, 'qa-alpha')
 })
 
-test('P07: con los avisos personales apagados, nada le llega a Tomás ni a «Mis notas»: ni pasar a una persona, ni «no le interesa», ni errores', async () => {
+test('P07 Impact y APC: si pide hablar con una persona, Tomás recibe UN aviso personal con su nombre y teléfono, y Sofía se detiene', async () => {
+  for (const c of [
+    { jid: '15550808011@s.whatsapp.net', tel: '15550808011', nombre: 'Iris Prueba', zona: 'qa-alpha-tx', ciudad: 'Dallas', estadoUS: 'TX', ws: 'qa-alpha', bonito: '+1 555-080-8011' },
+    { jid: '15550808021@s.whatsapp.net', tel: '15550808021', nombre: 'Olga Prueba', zona: 'apc-georgia', ciudad: 'Norcross', estadoUS: 'GA', ws: 'apc', bonito: '+1 555-080-8021' }
+  ]) {
+    almacen._reiniciarParaPruebas()
+    ajustes.ofertas = []
+    assert.equal(ajustes.avisosPersonales, false, 'los demás avisos personales siguen apagados')
+    fetchFalso()
+    const salida = io()
+    const m = crearManejador(salida)
+    almacen.crearOActualizarChat(c.jid, { estado: 'prospecto', telefono: c.tel, nombre: 'Perfil WA', nombreReal: c.nombre, zona: c.zona, ciudad: c.ciudad, estadoUS: c.estadoUS })
+    almacen.fijarWorkspace(c.jid, { workspaceId: c.ws, fuente: 'prueba' })
+    await turno(m, c.jid, 'Quiero hablar con una persona, por favor', [
+      herramienta('pasar_a_humano', { motivo: 'Pidió hablar con una persona', resumen: 'Quiere hablar con alguien del equipo sobre su regalo' }),
+      textoIA('¡Claro! En un momento te escribe alguien del equipo 😊')
+    ])
+    assert.equal(salida.avisos.length, 1, 'un solo aviso')
+    const a = salida.avisos[0]
+    assert.deepEqual([a.extras, a.grupos, a.sinDueno], [[], [], false], 'solo a Tomás (su WhatsApp personal), sin números de zona ni grupo')
+    assert.match(a.texto, /pide hablar con una persona/)
+    assert.match(a.texto, new RegExp(c.nombre), 'nombre del prospecto')
+    assert.ok(a.texto.replace(/\D/g, '').includes(c.tel.slice(1)), 'teléfono del prospecto: ' + a.texto)
+    assert.match(a.texto, /Motivo: Pidió hablar con una persona/)
+    assert.match(a.texto, /entra tú a la conversación/)
+    assert.ok(!/Carlos Aguirre|Impact Enterprises/.test(a.texto), 'sin nombres de distribuidor')
+    // Sofía se detiene: el chat queda para una persona y ya no contesta
+    assert.equal(almacen.obtenerChat(c.jid).estado, 'humano')
+    const antes = salida.enviados.length
+    let llamadasIA = 0
+    usarClienteIA({ messages: { create: async () => { llamadasIA++; return textoIA('no debe salir') } } })
+    await m.procesar(mensaje({ jid: c.jid, id: 'h' + (++n), texto: '¿Hola? ¿Sigue ahí alguien?' }), 'notify')
+    await m.contestar(c.jid)
+    assert.equal(llamadasIA, 0, 'Sofía ya no contesta')
+    assert.equal(salida.enviados.length, antes)
+    assert.equal(salida.avisos.length, 1, 'y no se vuelve a avisar')
+  }
+})
+
+test('P08: ningún otro evento genera aviso personal a Tomás — no le interesa, límite de mensajes, errores, CRM caído, chat tomado por Tomás, ruleta sin URL', async () => {
   almacen._reiniciarParaPruebas()
   ajustes.ofertas = []
-  assert.equal(ajustes.avisosPersonales, false, 'ajustes.qa.json (Impact y APC) los apaga')
-  fetchFalso(() => ({ status: 500, body: { success: false, error: 'caído' } }))
+  ajustes.ruletaUrl = ''
+  fetchFalso(() => ({ status: 500, body: { success: false, error: 'caído' } })) // CRM caído
   const salida = io()
   const m = crearManejador(salida)
-  const j1 = '15550808011@s.whatsapp.net'
-  almacen.crearOActualizarChat(j1, { estado: 'prospecto', telefono: '15550808011', nombreReal: 'Iris', zona: 'qa-alpha-tx', ciudad: 'Dallas', estadoUS: 'TX' })
-  almacen.fijarWorkspace(j1, { workspaceId: 'qa-alpha', fuente: 'prueba' })
-  await turno(m, j1, 'Quiero hablar con una persona', [herramienta('pasar_a_humano', { motivo: 'lo pidió', resumen: 'quiere una persona' }), textoIA('Claro, te escribe alguien del equipo.')])
-  const j2 = '15550808012@s.whatsapp.net'
-  almacen.crearOActualizarChat(j2, { estado: 'prospecto', telefono: '15550808012', nombreReal: 'Olga', zona: 'apc-georgia', ciudad: 'Norcross', estadoUS: 'GA' })
-  almacen.fijarWorkspace(j2, { workspaceId: 'apc', fuente: 'prueba' })
-  await turno(m, j2, 'No me interesa, gracias', [herramienta('marcar_no_interesado', { motivo: 'no le interesa' }), textoIA('Entendido, gracias.')])
-  // la IA falla: antes salía «❌ El bot no pudo contestar…» a Tomás
-  const j3 = '15550808013@s.whatsapp.net'
-  almacen.crearOActualizarChat(j3, { estado: 'prospecto', telefono: '15550808013', zona: 'qa-alpha-tx' })
-  almacen.fijarWorkspace(j3, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+  const nuevo = (jid, extra = {}) => {
+    almacen.crearOActualizarChat(jid, { estado: 'prospecto', telefono: jid.slice(0, 11), nombreReal: 'Prueba', zona: 'apc-georgia', ciudad: 'Norcross', estadoUS: 'GA', ...extra })
+    almacen.fijarWorkspace(jid, { workspaceId: 'apc', fuente: 'prueba' })
+  }
+  // no le interesa
+  nuevo('15550808031@s.whatsapp.net')
+  await turno(m, '15550808031@s.whatsapp.net', 'No me interesa, gracias', [herramienta('marcar_no_interesado', { motivo: 'no le interesa' }), textoIA('Entendido, gracias.')])
+  // eligió la ruleta pero no hay URL (antes: aviso a Tomás)
+  nuevo('15550808032@s.whatsapp.net')
+  almacen.agregarAlHistorial('15550808032@s.whatsapp.net', 'bot', '¿Prefieres girar la ruleta 🎡 o un premio sorpresa?')
+  await turno(m, '15550808032@s.whatsapp.net', 'La ruleta', [herramienta('guardar_eleccion_regalo', { eleccion: 'ruleta' }), textoIA('¡Perfecto!')])
+  // límite de mensajes del día (el chat también pasa a «humano», pero NO es «pide una persona»)
+  const lim = ajustes.maxRespuestasPorChatAlDia
+  ajustes.maxRespuestasPorChatAlDia = 1
+  nuevo('15550808033@s.whatsapp.net')
+  await turno(m, '15550808033@s.whatsapp.net', 'Hola', [textoIA('¡Hola!')])
+  await turno(m, '15550808033@s.whatsapp.net', 'Otra pregunta', [textoIA('Claro')])
+  ajustes.maxRespuestasPorChatAlDia = lim
+  assert.equal(almacen.obtenerChat('15550808033@s.whatsapp.net').estado, 'humano', 'llegó al límite')
+  // error de la IA (antes: «❌ El bot no pudo contestar…»)
+  nuevo('15550808034@s.whatsapp.net')
   usarClienteIA({ messages: { create: async () => { throw new Error('IA caída') } } })
-  await m.procesar(mensaje({ jid: j3, id: 'x' + (++n), texto: 'Hola, quiero mi regalo' }), 'notify')
-  await m.contestar(j3)
+  await m.procesar(mensaje({ jid: '15550808034@s.whatsapp.net', id: 'x' + (++n), texto: 'Hola, quiero mi regalo' }), 'notify')
+  await m.contestar('15550808034@s.whatsapp.net')
+  // Tomás toma un chat desde la app (antes: resumen a Tomás)
+  nuevo('15550808035@s.whatsapp.net')
+  almacen.agregarAlHistorial('15550808035@s.whatsapp.net', 'cliente', 'uno')
+  almacen.agregarAlHistorial('15550808035@s.whatsapp.net', 'cliente', 'dos')
+  usarClienteIA({ messages: { create: async () => textoIA('Resumen: quiere su regalo.') } })
+  m.tomarChat('15550808035@s.whatsapp.net')
+  await esperar(20)
   await vaciarCrm()
-  assert.equal(almacen.obtenerChat(j1).estado, 'humano', 'el chat queda para una persona (se ve en la app)')
-  assert.deepEqual(salida.avisos, [], 'ningún aviso personal')
+  assert.deepEqual(salida.avisos, [], 'ningún aviso personal: ' + JSON.stringify(salida.avisos.map(a => a.texto.slice(0, 40))))
+  // y el flujo completo (P01) tampoco: prospecto nuevo, nombre, regalo, ubicación, cita y confirmación
+  // solo dejan el aviso del grupo con la cita completa
 })

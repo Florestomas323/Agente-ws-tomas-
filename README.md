@@ -177,9 +177,17 @@ La dirección va en el aviso. Una vez enviado, la cita queda marcada (`avisoGrup
 - Prospecto nuevo, nombre, ubicación, elección de regalo, enlace de la ruleta, premio, confirmación, cancelación, recordatorios, «pasar a una persona» y límite de mensajes: **nunca al grupo**.
 
 ### Avisos personales apagados (Impact y APC)
-Con `"avisosPersonales": false` (en `ajustes.qa.json` y `ajustes.apc.json`), Sofía **no manda ningún aviso personal por WhatsApp**: ni a Tomás (`NUMERO_AVISOS` o «Mis notas»), ni a los números `avisarA` de las zonas, que además quedaron vacíos. No sale ningún aviso de prospecto nuevo, nombre, ubicación, elección de regalo, premio, cita incompleta, confirmación, cancelación, recordatorio, «pasar a una persona», «no le interesa» ni errores. Tampoco el aviso de «no encontré el grupo»: ese queda en el log.
+Con `"avisosPersonales": false` (en `ajustes.qa.json` y `ajustes.apc.json`), Sofía **no manda ningún aviso personal por WhatsApp**: ni a Tomás (`NUMERO_AVISOS` o «Mis notas»), ni a los números `avisarA` de las zonas, que además quedaron vacíos. No sale ningún aviso de prospecto nuevo, nombre, ubicación, elección de regalo, premio, cita incompleta, confirmación, cancelación, recordatorio, «no le interesa», límite de mensajes, resumen al tomar un chat ni errores (salvo la excepción de abajo). Tampoco el aviso de «no encontré el grupo»: ese queda en el log.
 - El prospecto y su avance quedan en **Royal Sales IA**, y los chats en la app del panel.
-- El **único** aviso que sale es el del grupo con la cita completa, enviado solo al grupo (`sinDueno`).
+- El aviso al grupo con la cita completa sigue saliendo, enviado solo al grupo (`sinDueno`).
+- **Única excepción personal: «pide hablar con una persona».** Cuando Sofía usa `pasar_a_humano`, Tomás recibe en su WhatsApp personal (`NUMERO_AVISOS` o «Mis notas»; no los números de zona ni el grupo) un aviso con:
+  - el nombre del prospecto;
+  - su teléfono;
+  - el motivo y un resumen corto;
+  - la zona y su regalo;
+  - «entra tú a la conversación».
+
+  Sofía se detiene en ese chat (queda «humano»). El límite de mensajes también deja el chat en «humano», pero no avisa: no es que el prospecto haya pedido una persona.
 - En el log queda `[AVISO-PERSONAL] apagado (N caracteres)`, sin datos del cliente.
 
 Sin la clave (`ajustes.json` del servicio de `main`), todo sigue como antes.

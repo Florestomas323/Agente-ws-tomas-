@@ -376,7 +376,7 @@ test('G11: la elección del regalo también sale en los avisos posteriores (p. e
   iaFalsa([uso('pasar_a_humano', { motivo: 'Pidió una persona', resumen: 'Ana, Dallas' }), textoIA('Con gusto, el distribuidor autorizado de la compañía te escribe pronto.')])
   const salida = io()
   await crearManejador(salida).contestar(JID)
-  const aviso = salida.avisos.find(a => /necesita que le escribas tú/.test(a.texto))
+  const aviso = salida.avisos.find(a => /pide hablar con una persona/.test(a.texto))
   assert.ok(aviso)
   assert.match(aviso.texto, /🎁 Regalo: Premio sorpresa a domicilio/)
   assert.equal(ruleta.textoEleccion('ruleta'), 'Girar la ruleta')

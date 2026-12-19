@@ -238,7 +238,7 @@ export function crearManejador (io) {
   // Los GRUPOS de WhatsApp solo reciben la cita completa (avisarCitaLista, que pasa alGrupo):
   // todo lo demás (prospecto nuevo, regalo, ubicación, cancelaciones, recordatorios…) va a Tomás
   // y a los números de la zona, nunca al grupo.
-  const avisarZona = (chat, textoOriginal, { modalidad, nombres = [], alGrupo = false } = {}) => {
+  const avisarZona = (chat, textoOriginal, { modalidad, nombres = [], alGrupo = false, pideUnaPersona = false } = {}) => {
     const texto = sinNombresDistribuidor(textoOriginal, {
       historial: chat?.historial || [],
       permitirCompania: clientePreguntoCompania(chat?.historial || []),
@@ -250,6 +250,9 @@ export function crearManejador (io) {
    // Prospecto nuevo sin zona asignada: se avisa a la primera zona de su workspace.
    const zona  = zonaAsignada || (!z ? zonasDelWorkspace(chat?.workspaceId)[0] || null : null)
     const grupos = alGrupo && modalidad !== 'meet' ? gruposDeZona(zona) : []
+    // ÚNICA excepción a los avisos personales apagados: el prospecto pidió hablar con una persona
+    // (pasar_a_humano) → solo a Tomás (NUMERO_AVISOS o «Mis notas»), sin números de zona ni grupo
+    if (!avisosPersonales() && pideUnaPersona) return io.avisar(texto, [], [])
     if (!avisosPersonales()) return grupos.length ? io.avisar(texto, [], grupos, { sinDueno: true }) : personalApagado(texto)
     if (modalidad === 'meet') return io.avisar(texto, [], [])
     return io.avisar(texto, numerosDeZona(zona), grupos)
@@ -600,10 +603,13 @@ export function crearManejador (io) {
     if (r.humano) {
       crearOActualizarChat(jid, { estado: 'humano', resumen: { texto: r.humano.resumen, t: Date.now() } })
       const ch = obtenerChat(jid)
+      console.log(`[AVISO-PERSONAL] ${idPrivado(jid)} pide_una_persona: aviso a Tomás; Sofía se detiene`)
       await avisarZona(ch,
-        `🙋 *Un prospecto necesita que le escribas tú*\n${ch.nombre || ''} — ${numeroBonito(tel(ch, jid))}` +
-        `\nMotivo: ${r.humano.motivo}\nResumen: ${r.humano.resumen}\n${etiquetaZona(ch)}${etiquetaOferta(ch)}${etiquetaRegalo(ch)}`
-      )
+        `🙋 *Un prospecto pide hablar con una persona*\n👤 ${ch.nombreReal || ch.nombre || 'Sin nombre'}\n📱 ${numeroBonito(tel(ch, jid))}` +
+        `\nMotivo: ${r.humano.motivo}\nResumen: ${r.humano.resumen}\n${etiquetaZona(ch)}${etiquetaOferta(ch)}${etiquetaRegalo(ch)}` +
+        `\nSofía ya no le contesta: entra tú a la conversación.`,
+        { pideUnaPersona: true, nombres: [ch.nombreReal, ch.nombre].filter(Boolean) }
+      ).catch(e => console.error('Aviso de «pide una persona» falló', e.message))
     }
     if (r.ubicacion || r.eleccionRegalo || r.nombre) await revisarCitasListas(jid)
     if (crm) crmAhora()
