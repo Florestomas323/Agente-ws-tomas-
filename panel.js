@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DateTime } from 'luxon'
 import { config, ajustes } from './config.js'
-import { estadoWA, desvincular, enviarComoTomas, contestarAhora, tomarChat } from './whatsapp.js'
+import { estadoWA, desvincular, enviarComoTomas, contestarAhora, tomarChat, retomarChat, eliminarChat, chatOcupado } from './whatsapp.js'
 import {
   listarChats, listarCitas, obtenerChat, crearOActualizarChat, botActivo, cambiarBotActivo,
   listarFallidos, fallidoPorId, reintentarFallido, descartarFallido, registrarAuditoria, listarAuditoria
@@ -18,7 +18,7 @@ import {
   esDueno, puedeVerWorkspace, horasSesion
 } from './sesiones.js'
 import { nombreWorkspace, listaWorkspaces } from './workspace.js'
-import { resolverWorkspacePorClaveServicio, claveDePeticion, puedeVerVinculacion, respuestaVinculacion } from './servicio.js'
+import { resolverWorkspacePorClaveServicio, claveDePeticion, puedeVerVinculacion, respuestaVinculacion, validarAccionServicio, actorRoyal } from './servicio.js'
 import { procesarColaCrm } from './crm.js'
 import { textoEleccion } from './ruleta.js'
 import { ICONO_180, ICONO_192, ICONO_512 } from './icono.js'
@@ -272,14 +272,26 @@ export function iniciarPanel () {
         return ir('/', { 'Set-Cookie': borrarCookies })
       }
 
-      // ---- API de servicio (Royal Sales IA, servidor a servidor, solo lectura) ----
-      // La clave resuelve el workspace; la petición nunca lo elige. Sin QR ni código
-      // de vinculación: eso sigue siendo solo del dueño en el panel (Fase 3).
+      // ---- API de servicio (Royal Sales IA, servidor a servidor) ----
+      // La clave resuelve el workspace; la petición nunca lo elige. Todo es GET salvo
+      // POST /api/servicio/accion (retomar / eliminar UN chat de ese workspace).
       if (url.pathname.startsWith('/api/servicio/')) {
-        if (req.method !== 'GET') return json({ error: 'solo_lectura' }, 405)
+        const esAccion = url.pathname === '/api/servicio/accion'
+        if (req.method !== (esAccion ? 'POST' : 'GET')) return json({ error: esAccion ? 'solo_post' : 'solo_lectura' }, 405)
         const ws = resolverWorkspacePorClaveServicio(claveDePeticion(req), listaWorkspaces())
         if (!ws) return json({ error: 'clave_invalida' }, 401)
         const esMio = (workspaceId) => workspaceId === ws.id
+        if (esAccion) {
+          if (!String(req.headers['content-type'] || '').includes('application/json')) return json({ error: 'se_espera_json' }, 415)
+          const { accion, id, actor } = await leerCuerpo(req)
+          const chat = typeof id === 'string' ? obtenerChat(id) : null
+          const v = validarAccionServicio({ accion, chat, workspaceId: ws.id, ocupado: chat ? chatOcupado(id) : false, citas: listarCitas() })
+          if (!v.ok) return json({ error: v.error }, v.status)
+          if (accion === 'retomar') retomarChat(id)
+          else eliminarChat(id)
+          registrarAuditoria(actorRoyal(actor), 'servicio_' + accion, { chatId: id, workspaceId: ws.id })
+          return json({ ok: true, accion, id, chat: accion === 'retomar' ? resumenChat(obtenerChat(id)) : null })
+        }
         if (url.pathname === '/api/servicio/vinculacion') { res.setHeader('Cache-Control', 'no-store, private'); return json(respuestaVinculacion(estadoWA, puedeVerVinculacion(ws))) }
         if (url.pathname === '/api/servicio/estado') {
           const chats = listarChats().filter(visible).filter(c => esMio(c.workspaceId))

@@ -302,3 +302,13 @@ Variables mínimas para el servicio de **QA** en Railway (nunca las de Impact ni
 En `ajustes.qa.json` reemplaza `REEMPLAZAR_ID_FIRESTORE_QA_*` por el id de cada workspace QA en Royal Sales IA.
 
 Pruebas: `npm test` (sin red ni claves reales).
+
+## API de servicio para Royal Sales IA (módulo Chatbot)
+
+Servidor a servidor, con `X-Integration-Key` = clave de servicio del workspace (la clave **resuelve** el workspace; la petición nunca lo elige).
+
+- `GET /api/servicio/estado | chats | chat?id= | citas | vinculacion`: lectura.
+- `POST /api/servicio/accion` (JSON `{ "accion": "retomar" | "eliminar", "id": "<chat>", "actor": "<uid Royal>" }`):
+  - **retomar**: solo chats `pausado` (una persona lo tomó) o `humano`. Vuelve a `prospecto` con su historial; si el último mensaje es del cliente, Sofía contesta ya, si no, espera al cliente.
+  - **eliminar**: borra el chat del bot (no el prospecto de Royal Sales IA, ni citas, ni códigos de regalo usados). Se niega (409) si Sofía está contestando ese chat o si tiene una cita agendada por venir. Si la persona vuelve a escribir, entra como chat nuevo con las reglas normales de recepción.
+  - Chat de otro workspace = 404. Cada acción queda en la auditoría como `royal:<uid>`.
