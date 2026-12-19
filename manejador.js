@@ -192,7 +192,7 @@ export function regaloDeCita (chat) {
 export function faltaParaAvisoGrupo (cita, chat) {
   const falta = []
   if (!cita || cita.estado !== 'agendada') return ['cita agendada']
-  if (cita.modalidad === 'meet') return ['cita presencial (las de Google Meet solo le llegan a Tomás)']
+  if (cita.modalidad === 'meet') return ['cita presencial (las de Google Meet no van al grupo)']
   if (!String(cita.nombre || chat?.nombreReal || '').trim()) falta.push('nombre')
   if (String(cita.telefono || chat?.telefono || '').replace(/\D/g, '').length < 7) falta.push('teléfono')
   if (!(cita.ciudad || cita.codigoPostal || chat?.ciudad || chat?.codigoPostal)) falta.push('ciudad o código postal')
@@ -206,14 +206,23 @@ export function faltaParaAvisoGrupo (cita, chat) {
  * @param {(jid:string, texto:string)=>Promise<void>} io.enviarTexto
  * @param {(jid:string, activo:boolean)=>Promise<void>} io.escribiendo
  * @param {(ms:number)=>Promise<void>} [io.dormir]  espera entre «escribiendo» y el envío (para pruebas; por defecto, setTimeout)
- * @param {(texto:string, extras?:string[], grupos?:string[])=>Promise<void>} io.avisar  aviso a Tomás y, si se pasan, a otros números y grupos
+ * @param {(texto:string, extras?:string[], grupos?:string[], op?:{sinDueno?:boolean})=>Promise<void>} io.avisar  aviso a Tomás y, si se pasan, a otros números y grupos (sinDueno: solo a los grupos)
  * @param {(id:string)=>boolean} io.esIdDelBot
  * @param {(jid:string)=>boolean} io.esChatPropio
  * @param {(msg:object)=>Promise<string>} [io.transcribir]  nota de voz → texto ('' si no se pudo)
  * @param {()=>boolean} [io.conectado]
  */
 export function crearManejador (io) {
-  const avisarDueno = (texto) => io.avisar(texto, [], [])
+  // Avisos personales (a Tomás, a «Mis notas» y a los números avisarA de la zona): se apagan por
+  // tenant con "avisosPersonales": false (Impact y APC). Entonces NO sale ninguno, sin respaldo: el
+  // prospecto y su avance quedan en Royal Sales IA, y lo único que sale es el aviso al grupo con
+  // la cita completa (avisarCitaLista). Solo queda una línea en el log, sin datos del cliente.
+  const avisosPersonales = () => ajustes.avisosPersonales !== false
+  const personalApagado = (texto) => {
+    console.log(`[AVISO-PERSONAL] apagado (${String(texto || '').length} caracteres)`)
+    return Promise.resolve()
+  }
+  const avisarDueno = (texto) => avisosPersonales() ? io.avisar(texto, [], []) : personalApagado(texto)
   /**
    * Aviso a Tomás y a la zona del chat (números y grupo, p. ej. "APC Millenium").
    * Las citas por Meet las atiende Tomás: esas solo le llegan a él.
@@ -240,8 +249,10 @@ export function crearManejador (io) {
     const zonaAsignada = z && zonaDelWorkspace(z, chat?.workspaceId) ? z : null
    // Prospecto nuevo sin zona asignada: se avisa a la primera zona de su workspace.
    const zona  = zonaAsignada || (!z ? zonasDelWorkspace(chat?.workspaceId)[0] || null : null)
+    const grupos = alGrupo && modalidad !== 'meet' ? gruposDeZona(zona) : []
+    if (!avisosPersonales()) return grupos.length ? io.avisar(texto, [], grupos, { sinDueno: true }) : personalApagado(texto)
     if (modalidad === 'meet') return io.avisar(texto, [], [])
-    return io.avisar(texto, numerosDeZona(zona), alGrupo ? gruposDeZona(zona) : [])
+    return io.avisar(texto, numerosDeZona(zona), grupos)
   }
   const modalidadTexto = (c) => c.modalidad === 'meet'
     ? `📹 Google Meet${c.meetEnlace ? ' — ' + c.meetEnlace : ' — falta el enlace, envíaselo antes de la cita'} (regalo: se envía a su casa después)`

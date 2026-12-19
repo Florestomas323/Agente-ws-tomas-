@@ -121,7 +121,7 @@ En `ajustes.json` → `"zonas"` defines cada estado o región:
 - `ciudades` y `estados` que cubre (la IA entiende también las ciudades de alrededor).
 - `palabrasAnuncio`: palabras que el bot busca en el texto visible del anuncio y en el mensaje prellenado (por ejemplo "Florida" o un código como "(FL)"). El nombre interno de la campaña en el Administrador de anuncios NO llega por WhatsApp, así que la palabra debe estar en el título o texto del anuncio, o en el mensaje prellenado.
 - `zonaHoraria`: para que los horarios salgan en la hora local del cliente.
-- `atiende` y `avisarA`: quién va a la cita y su WhatsApp. Esa persona recibe los avisos de su zona; tú recibes todos.
+- `atiende` y `avisarA`: quién va a la cita y su WhatsApp. Esa persona recibe los avisos de su zona; tú recibes todos (salvo con `"avisosPersonales": false`, como en Impact y APC).
 - `crmClaveVariable`: el nombre de la variable de Railway con la clave de integración de la cuenta de Royal Sales IA de esa zona.
 
 Cómo funciona:
@@ -174,7 +174,15 @@ El grupo del workspace (`avisarGrupo` de la zona) recibe **un solo aviso por cit
 La dirección va en el aviso. Una vez enviado, la cita queda marcada (`avisoGrupo`) y no se repite.
 - Si la cita se agenda incompleta (por ejemplo, eligió la ruleta y todavía no vuelve con su premio), le llega a Tomás y a los números de la zona con lo que falta. El grupo recibe «✅ Cita lista» en cuanto se complete.
 - Si se cambia de fecha, la cita nueva vuelve a pasar por la misma condición.
-- Prospecto nuevo, nombre, ubicación, elección de regalo, enlace de la ruleta, premio, confirmación, cancelación, recordatorios, «pasar a una persona» y límite de mensajes: **nunca al grupo**, solo a Tomás (y a los números `avisarA` de la zona).
+- Prospecto nuevo, nombre, ubicación, elección de regalo, enlace de la ruleta, premio, confirmación, cancelación, recordatorios, «pasar a una persona» y límite de mensajes: **nunca al grupo**.
+
+### Avisos personales apagados (Impact y APC)
+Con `"avisosPersonales": false` (en `ajustes.qa.json` y `ajustes.apc.json`), Sofía **no manda ningún aviso personal por WhatsApp**: ni a Tomás (`NUMERO_AVISOS` o «Mis notas»), ni a los números `avisarA` de las zonas, que además quedaron vacíos. No sale ningún aviso de prospecto nuevo, nombre, ubicación, elección de regalo, premio, cita incompleta, confirmación, cancelación, recordatorio, «pasar a una persona», «no le interesa» ni errores. Tampoco el aviso de «no encontré el grupo»: ese queda en el log.
+- El prospecto y su avance quedan en **Royal Sales IA**, y los chats en la app del panel.
+- El **único** aviso que sale es el del grupo con la cita completa, enviado solo al grupo (`sinDueno`).
+- En el log queda `[AVISO-PERSONAL] apagado (N caracteres)`, sin datos del cliente.
+
+Sin la clave (`ajustes.json` del servicio de `main`), todo sigue como antes.
 - Las citas por Google Meet le llegan solo a Tomás.
 
 ## Royal Sales IA (CRM)

@@ -59,7 +59,7 @@ function io () {
     enviarTexto: async (jid, t) => { enviados.push(t) },
     escribiendo: async () => {},
     dormir: async () => {},
-    avisar: async (texto, extras = [], grupos = []) => { avisos.push({ texto, extras, grupos }) },
+    avisar: async (texto, extras = [], grupos = [], op = {}) => { avisos.push({ texto, extras, grupos, sinDueno: Boolean(op.sinDueno) }) },
     esIdDelBot: () => false,
     esChatPropio: () => false,
     conectado: () => true
@@ -74,6 +74,8 @@ async function vaciarCrm () {
 }
 const alGrupo = (salida, grupo) => salida.avisos.filter(a => a.grupos.includes(grupo))
 const conGrupo = (salida) => salida.avisos.filter(a => a.grupos.length)
+/** Avisos personales: los que irían a Tomás («Mis notas») o a números de la zona */
+const personales = (salida) => salida.avisos.filter(a => !a.sinDueno || a.extras.length || !a.grupos.length)
 const leads = (llamadas, jid) => llamadas.filter(l => l.url.endsWith('/api/website/leads') && l.body.externalId === 'wa:' + jid)
 const estados = (llamadas) => llamadas.filter(l => l.url.endsWith('/api/website/leads/status'))
 
@@ -101,6 +103,7 @@ async function flujoCompleto ({ jid, tel, primerMensaje, anuncio, ciudad, estado
   await m.contestar(jid)
   await vaciarCrm()
   pasos.primerContacto = { leads: leads(llamadas, jid).length, lead: leads(llamadas, jid).at(-1)?.body, conGrupo: conGrupo(salida).length, avisos: salida.avisos.length }
+  pasos.primerContacto.personales = personales(salida).length
 
   // 2) nombre
   await turno(m, jid, 'Me llamo Ana Prueba', [
@@ -111,7 +114,7 @@ async function flujoCompleto ({ jid, tel, primerMensaje, anuncio, ciudad, estado
 
   // 3) elige el premio sorpresa
   await turno(m, jid, 'El premio sorpresa', [herramienta('guardar_eleccion_regalo', { eleccion: 'sorpresa' }), textoIA('¡Perfecto! ¿En qué ciudad vives y cuál es tu código postal?')])
-  pasos.regalo = { lead: leads(llamadas, jid).at(-1)?.body, conGrupo: conGrupo(salida).length, avisoEleccion: salida.avisos.find(a => /eligió su regalo/.test(a.texto)) }
+  pasos.regalo = { lead: leads(llamadas, jid).at(-1)?.body, conGrupo: conGrupo(salida).length, avisos: salida.avisos.length }
 
   // 4) ciudad y código postal
   await turno(m, jid, `Vivo en ${ciudad} ${zip}`, [herramienta('guardar_ubicacion', { ciudad, estado, codigo_postal: zip, zona }), textoIA('¡Gracias! ¿Qué día te queda mejor?')])
@@ -167,9 +170,9 @@ for (const caso of [
 
     // (b) nada al grupo por prospecto nuevo, elección de regalo ni ubicación
     assert.equal(pasos.primerContacto.conGrupo, 0, 'prospecto nuevo: sin aviso al grupo')
-    assert.ok(salida.avisos.some(a => /Nuevo prospecto/.test(a.texto) && !a.grupos.length), 'el aviso de prospecto nuevo le llega a Tomás, no al grupo')
+    assert.equal(pasos.primerContacto.avisos, 0, 'prospecto nuevo: ningún aviso, tampoco a Tomás')
     assert.equal(pasos.nombre.conGrupo, 0)
-    assert.ok(pasos.regalo.avisoEleccion && !pasos.regalo.avisoEleccion.grupos.length, 'elección de regalo: sin grupo')
+    assert.equal(pasos.regalo.avisos, 0, 'nombre y elección de regalo: ningún aviso, tampoco a Tomás')
     assert.equal(pasos.regalo.conGrupo, 0)
     assert.equal(pasos.ubicacion.conGrupo, 0, 'ubicación: sin grupo')
 
@@ -188,7 +191,10 @@ for (const caso of [
     // la confirmación y los demás mensajes no repiten el aviso al grupo
     assert.equal(pasos.final.grupo.length, 1, 'una sola vez')
     assert.equal(pasos.final.conGrupo.length, 1)
-    assert.ok(salida.avisos.some(a => /confirmó su cita/.test(a.texto) && !a.grupos.length))
+    // avisos personales apagados (Impact y APC): el ÚNICO aviso de todo el flujo es el del grupo
+    assert.deepEqual(personales(salida), [], 'nada a Tomás ni a números de la zona')
+    assert.equal(salida.avisos.length, 1, 'un solo aviso en todo el flujo')
+    assert.deepEqual([salida.avisos[0].grupos, salida.avisos[0].extras, salida.avisos[0].sinDueno], [[caso.grupo], [], true], 'solo al grupo, sin Tomás')
     assert.ok(almacen.listarCitas().find(c => c.chatId === caso.jid).avisoGrupo, 'la cita queda marcada como avisada')
   })
 }
@@ -208,11 +214,11 @@ test('P02: condición única del aviso al grupo — qué cuenta como cita comple
   assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: { opcion: 'ruleta' }, regalo: { nombre: 'Licuadora', codigo: 'ABC234', origen: 'ruleta' } }), [])
   assert.equal(regaloDeCita({ regalo: { nombre: 'Licuadora', codigo: 'ABC234' } }), 'Licuadora (código ABC234)')
   assert.notDeepEqual(faltaParaAvisoGrupo({ ...base, estado: 'cancelada' }, chat), [], 'cancelada: no')
-  assert.notDeepEqual(faltaParaAvisoGrupo({ ...base, modalidad: 'meet' }, chat), [], 'Meet: solo a Tomás')
+  assert.notDeepEqual(faltaParaAvisoGrupo({ ...base, modalidad: 'meet' }, chat), [], 'Meet: no va al grupo')
   assert.notDeepEqual(faltaParaAvisoGrupo(null, chat), [])
 })
 
-test('P03 Impact: cita sin regalo → no va al grupo (Tomás sabe qué falta); al volver con su premio, un solo aviso al grupo', async () => {
+test('P03 Impact: cita sin regalo → ningún aviso (ni grupo ni Tomás); al volver con su premio, un solo aviso al grupo', async () => {
   almacen._reiniciarParaPruebas()
   ajustes.ofertas = []
   ajustes.ruletaUrl = '' // ruleta sin URL: la compuerta no traba la cita, pero el regalo queda pendiente
@@ -231,9 +237,7 @@ test('P03 Impact: cita sin regalo → no va al grupo (Tomás sabe qué falta); a
   ])
   assert.equal(almacen.listarCitas().filter(c => c.chatId === jid).length, 1)
   assert.equal(conGrupo(salida).length, 0, 'cita incompleta: nada al grupo')
-  const aTomas = salida.avisos.find(a => /Nueva cita agendada/.test(a.texto))
-  assert.ok(aTomas && !aTomas.grupos.length, 'Tomás sí recibe la cita')
-  assert.match(aTomas.texto, /Al grupo todavía no se avisa: falta regalo/)
+  assert.deepEqual(salida.avisos, [], 'cita incompleta: nada a nadie (queda en Royal Sales IA)')
 
   // vuelve de la ruleta con su premio: ahora la cita está completa → un aviso al grupo
   iaFalsa([textoIA('¡Felicidades! Tu regalo te lo entregamos en tu cita.')])
@@ -243,13 +247,14 @@ test('P03 Impact: cita sin regalo → no va al grupo (Tomás sabe qué falta); a
   assert.match(grupo[0].texto, /Cita lista/)
   assert.match(grupo[0].texto, /Su regalo: Licuadora \(código /)
   assert.match(grupo[0].texto, /Luis Prueba/)
-  assert.ok(salida.avisos.some(a => /giró la ruleta y ganó/.test(a.texto) && !a.grupos.length), 'el premio en sí es aviso interno, no al grupo')
+  assert.equal(salida.avisos.length, 1, 'el premio en sí no se avisa: solo la cita lista al grupo')
+  assert.deepEqual(personales(salida), [])
   // otro mensaje no lo repite
   await turno(m, jid, 'Gracias', [textoIA('¡A ti!')])
   assert.equal(alGrupo(salida, GRUPO_IMPACT).length, 1, 'una sola vez')
 })
 
-test('P04 APC: la cancelación de una cita ya avisada no vuelve a escribir al grupo (solo a Tomás)', async () => {
+test('P04 APC: la cancelación de una cita ya avisada no avisa a nadie (ni al grupo ni a Tomás)', async () => {
   almacen._reiniciarParaPruebas()
   ajustes.ofertas = []
   const jid = '15550808005@s.whatsapp.net'
@@ -265,8 +270,8 @@ test('P04 APC: la cancelación de una cita ya avisada no vuelve a escribir al gr
   ])
   assert.equal(alGrupo(salida, GRUPO_APC).length, 1)
   await turno(m, jid, 'Ya no voy a poder, cancela por favor', [herramienta('cancelar_cita', { motivo: 'no puede' }), textoIA('Entendido.')])
-  const cancel = salida.avisos.find(a => /canceló su cita/.test(a.texto))
-  assert.ok(cancel && !cancel.grupos.length, 'la cancelación le llega a Tomás, no al grupo')
+  assert.ok(!salida.avisos.some(a => /canceló su cita/.test(a.texto)), 'la cancelación no se avisa por WhatsApp')
+  assert.deepEqual(personales(salida), [])
   assert.equal(conGrupo(salida).length, 1)
 })
 
@@ -281,4 +286,31 @@ test('P05: sincronizarProspecto registra al prospecto aunque todavía no tenga z
   assert.equal(cola.length, 1, 'un solo envío en camino, nunca dos altas')
   assert.equal(cola[0].tipo, 'lead')
   assert.equal(cola[0].workspaceId, 'qa-alpha')
+})
+
+test('P07: con los avisos personales apagados, nada le llega a Tomás ni a «Mis notas»: ni pasar a una persona, ni «no le interesa», ni errores', async () => {
+  almacen._reiniciarParaPruebas()
+  ajustes.ofertas = []
+  assert.equal(ajustes.avisosPersonales, false, 'ajustes.qa.json (Impact y APC) los apaga')
+  fetchFalso(() => ({ status: 500, body: { success: false, error: 'caído' } }))
+  const salida = io()
+  const m = crearManejador(salida)
+  const j1 = '15550808011@s.whatsapp.net'
+  almacen.crearOActualizarChat(j1, { estado: 'prospecto', telefono: '15550808011', nombreReal: 'Iris', zona: 'qa-alpha-tx', ciudad: 'Dallas', estadoUS: 'TX' })
+  almacen.fijarWorkspace(j1, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+  await turno(m, j1, 'Quiero hablar con una persona', [herramienta('pasar_a_humano', { motivo: 'lo pidió', resumen: 'quiere una persona' }), textoIA('Claro, te escribe alguien del equipo.')])
+  const j2 = '15550808012@s.whatsapp.net'
+  almacen.crearOActualizarChat(j2, { estado: 'prospecto', telefono: '15550808012', nombreReal: 'Olga', zona: 'apc-georgia', ciudad: 'Norcross', estadoUS: 'GA' })
+  almacen.fijarWorkspace(j2, { workspaceId: 'apc', fuente: 'prueba' })
+  await turno(m, j2, 'No me interesa, gracias', [herramienta('marcar_no_interesado', { motivo: 'no le interesa' }), textoIA('Entendido, gracias.')])
+  // la IA falla: antes salía «❌ El bot no pudo contestar…» a Tomás
+  const j3 = '15550808013@s.whatsapp.net'
+  almacen.crearOActualizarChat(j3, { estado: 'prospecto', telefono: '15550808013', zona: 'qa-alpha-tx' })
+  almacen.fijarWorkspace(j3, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+  usarClienteIA({ messages: { create: async () => { throw new Error('IA caída') } } })
+  await m.procesar(mensaje({ jid: j3, id: 'x' + (++n), texto: 'Hola, quiero mi regalo' }), 'notify')
+  await m.contestar(j3)
+  await vaciarCrm()
+  assert.equal(almacen.obtenerChat(j1).estado, 'humano', 'el chat queda para una persona (se ve en la app)')
+  assert.deepEqual(salida.avisos, [], 'ningún aviso personal')
 })

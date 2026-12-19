@@ -41,7 +41,7 @@ test('P06 APC (servicio royal-cita-ia-apc): registro desde el primer contacto, m
     enviarTexto: async () => {},
     escribiendo: async () => {},
     dormir: async () => {},
-    avisar: async (texto, extras = [], grupos = []) => { avisos.push({ texto, extras, grupos }) },
+    avisar: async (texto, extras = [], grupos = [], op = {}) => { avisos.push({ texto, extras, grupos, sinDueno: Boolean(op.sinDueno) }) },
     esIdDelBot: () => false,
     esChatPropio: () => false,
     conectado: () => true
@@ -79,4 +79,9 @@ test('P06 APC (servicio royal-cita-ia-apc): registro desde el primer contacto, m
   assert.match(alGrupo()[0].texto, /Rosa Prueba[\s\S]*7 Calle Tres[\s\S]*Norcross[\s\S]*30071[\s\S]*Su regalo: Premio sorpresa/)
   assert.ok(!/Carlos Aguirre/.test(alGrupo()[0].texto), 'sin nombre de distribuidor')
   assert.equal(avisos.filter(a => a.grupos.length).length, 1)
+  // avisos personales apagados en ajustes.apc.json: el del grupo es el único, sin Tomás ni Carlos
+  assert.equal(ajustes.avisosPersonales, false)
+  assert.ok(ajustes.zonas.every(z => !z.avisarA?.length), 'sin números personales en las zonas')
+  assert.equal(avisos.length, 1, 'un solo aviso en todo el flujo: ' + JSON.stringify(avisos.map(a => a.texto.slice(0, 30))))
+  assert.deepEqual([avisos[0].extras, avisos[0].sinDueno], [[], true])
 })

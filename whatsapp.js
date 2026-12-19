@@ -88,8 +88,9 @@ const manejador = crearManejador({
     try { await sock?.sendPresenceUpdate(activo ? 'composing' : 'paused', jid) } catch {}
   },
   // Aviso a Tomás (NUMERO_AVISOS o "mensaje a ti mismo") y, si hay, a quien atiende la zona y a su grupo
-  avisar: async (texto, extras = [], grupos = []) => {
-    const dueno = config.numeroAvisos
+  // sinDueno (avisos personales apagados): solo a los grupos, nunca a Tomás ni a «Mis notas»
+  avisar: async (texto, extras = [], grupos = [], { sinDueno = false } = {}) => {
+    const dueno = sinDueno ? '' : config.numeroAvisos
       ? `${config.numeroAvisos}@s.whatsapp.net`
       : jidNormalizedUser(sock?.user?.id)
     const deGrupos = []
@@ -98,10 +99,11 @@ const manejador = crearManejador({
       if (jid) deGrupos.push(jid)
       else if (!gruposNoEncontrados.has(g)) {
         gruposNoEncontrados.add(g)
-        try { await enviar(dueno, { text: `⚠️ No encontré el grupo de WhatsApp "${g}" para mandar los avisos. Revisa que tu número esté dentro del grupo y que el nombre sea igual.` }) } catch {}
+        console.error(`No encontré el grupo de WhatsApp "${g}" para los avisos: revisa que el número esté dentro y que el nombre sea igual.`)
+        if (dueno) try { await enviar(dueno, { text: `⚠️ No encontré el grupo de WhatsApp "${g}" para mandar los avisos. Revisa que tu número esté dentro del grupo y que el nombre sea igual.` }) } catch {}
       }
     }
-    const destinos = [...new Set([dueno, ...extras.map(n => `${n}@s.whatsapp.net`), ...deGrupos].filter(Boolean))]
+    const destinos = [...new Set([dueno, ...(sinDueno ? [] : extras.map(n => `${n}@s.whatsapp.net`)), ...deGrupos].filter(Boolean))]
     for (const destino of destinos) {
       // el texto del aviso trae nombres, teléfonos y direcciones: no va a los logs
       console.log('AVISO →', idPrivado(destino), `(${texto.length} caracteres)`)

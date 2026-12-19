@@ -188,9 +188,11 @@
       "equipo": "Carlos Aguirre"
     }
   ],
-  "_zonas": "Una zona por estado. palabrasAnuncio: palabra que va en el título del anuncio (o en el mensaje prellenado). atiende: quién va a las citas presenciales. avisarA: WhatsApp extra para avisos (con 1 adelante). avisarGrupo: nombre exacto del grupo de WhatsApp que recibe los avisos de la zona (tu número debe estar dentro); las citas por Meet solo te llegan a ti. equipo: con qué nombre se presenta Sofía (\"del equipo de Carlos Aguirre\"). invitados: correos extra que reciben en el calendario las citas de esta zona (Carlos en Georgia). crmClaveVariable: variable de Railway con la clave de integración del workspace de Royal Sales IA.",
+  "_zonas": "Una zona por estado. palabrasAnuncio: palabra que va en el título del anuncio (o en el mensaje prellenado). atiende: quién va a las citas presenciales. avisarA: vacío (sin avisos personales). avisarGrupo: nombre exacto del grupo de WhatsApp que recibe la cita completa (tu número debe estar dentro); las citas por Meet no van al grupo. equipo: con qué nombre se presenta Sofía (\"del equipo de Carlos Aguirre\"). invitados: correos extra que reciben en el calendario las citas de esta zona (Carlos en Georgia). crmClaveVariable: variable de Railway con la clave de integración del workspace de Royal Sales IA.",
   "_crmClaveVariableSinZona": "Workspace de Royal Sales IA para clientes de otros estados (citas por Meet).",
-  "avisarNuevoProspecto": true,
+  "avisosPersonales": false,
+  "_avisosPersonales": "false = Sofía NO manda ningún aviso personal por WhatsApp (ni a Tomás / «Mis notas», ni a los números avisarA): ni prospecto nuevo, ni regalo, ni ubicación, ni eventos intermedios, ni cita incompleta. Todo queda en Royal Sales IA. El único aviso que sale es el del grupo de la zona con la cita completa.",
+  "avisarNuevoProspecto": false,
   "_avisarNuevoProspecto": "Te manda un WhatsApp apenas alguien escribe desde una campaña, con el anuncio y la zona.",
   "recordatorio": {
     "activo": true,
