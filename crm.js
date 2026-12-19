@@ -13,7 +13,7 @@
 //  - si el workspace tiene royalWorkspaceId, se manda en X-Expected-Workspace y Royal Sales IA
 //    rechaza (409) si la clave pertenece a otro workspace;
 //  - cada envío lleva Idempotency-Key = eventId, igual en todos sus reintentos.
-import { nombreEstado, zonaPorId, hayZonas, ofertaPorId, numeroBonito } from './zonas.js'
+import { nombreEstado, zonaPorId, ofertaPorId, numeroBonito } from './zonas.js'
 import {
   obtenerChat, crearOActualizarChat, colaCrm, encolarCrm, encolarCrmAlFrente, quitarDeColaCrm, actualizarEnColaCrm, moverAFallidos
 } from './almacen.js'
@@ -31,12 +31,13 @@ export const claveCrm = (workspaceId) => claveDeWorkspace(workspaceId)
 export const crmConfigurado = (workspaceId) => Boolean(urlBase() && claveCrm(workspaceId))
 
 /**
- * ¿Ya se puede mandar este chat? Tiene que tener workspace (en multi-tenant) y, como antes,
- * saberse su zona o ciudad para no crear prospectos vacíos.
+ * ¿Ya se puede mandar este chat? Basta con que tenga workspace (en multi-tenant): el prospecto
+ * entra a Royal Sales IA desde el primer contacto, aunque todavía no se sepa su nombre ni su
+ * ciudad, y después se va completando en ESE mismo registro (externalId = 'wa:' + chat), sin
+ * crear otro (registro progresivo).
  */
 const destinoConocido = (chat) => Boolean(chat &&
-  (!modoMultiTenant() || chat.workspaceId) &&
-  (!hayZonas() || chat.zona || chat.ciudad))
+  (!modoMultiTenant() || chat.workspaceId))
 
 /** Origen real del prospecto (antes iba 'facebook' fijo para todos) */
 export function origenUtm (chat) {

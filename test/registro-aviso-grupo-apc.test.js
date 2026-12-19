@@ -1,0 +1,82 @@
+// Lo mismo en el servicio royal-cita-ia-apc (ajustes.apc.json, una sola cuenta: APC): el
+// prospecto entra a Royal Sales IA desde el primer contacto y se va completando en el mismo
+// registro; el grupo "apc Millenium group" solo recibe la cita completa, una vez.
+// Claves y teléfonos ficticios; fetch y la IA son falsos.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { preparar, fetchFalso, mensaje } from './entorno.js'
+
+const CLAVE_APC = 'rsw_' + 'c'.repeat(39) + '3'
+preparar({ ajustes: 'ajustes.apc.json', env: { CRM_CLAVE_APC: CLAVE_APC } })
+delete process.env.RULETA_URL
+const almacen = await import('../almacen.js')
+const { ajustes, config } = await import('../config.js')
+const zonas = await import('../zonas.js')
+const calendario = await import('../calendario.js')
+const { usarClienteIA } = await import('../agente.js')
+const { crearManejador } = await import('../manejador.js')
+const crm = await import('../crm.js')
+
+ajustes.esperaAntesDeResponderSegundos = 0
+ajustes.simularEscritura = false
+ajustes.ofertas = [] // sin la mecánica propia del Sombrero: aquí se prueba la elección de regalo
+
+const herramienta = (name, input = {}) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't' + Math.random(), name, input }] })
+const textoIA = (t) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: t }] })
+function iaFalsa (respuestas) {
+  let i = 0
+  usarClienteIA({ messages: { create: async (p) => p.model === config.modeloSimple ? herramienta('escalar') : respuestas[Math.min(i++, respuestas.length - 1)] } })
+}
+const esperar = (ms) => new Promise(r => setTimeout(r, ms))
+async function vaciarCrm () {
+  for (let i = 0; i < 100 && almacen.colaCrm().length; i++) { await crm.procesarColaCrm(async () => {}); await esperar(5) }
+}
+
+test('P06 APC (servicio royal-cita-ia-apc): registro desde el primer contacto, mismo registro hasta la cita, y un solo aviso al grupo con la cita completa', async () => {
+  almacen._reiniciarParaPruebas()
+  const JID = '15550909001@s.whatsapp.net'
+  const llamadas = fetchFalso(() => ({ status: 200, body: { success: true, prospectId: 'L-APC' } }))
+  const avisos = []
+  const m = crearManejador({
+    enviarTexto: async () => {},
+    escribiendo: async () => {},
+    dormir: async () => {},
+    avisar: async (texto, extras = [], grupos = []) => { avisos.push({ texto, extras, grupos }) },
+    esIdDelBot: () => false,
+    esChatPropio: () => false,
+    conectado: () => true
+  })
+  let n = 0
+  const turno = async (texto, respuestas, anuncio) => {
+    iaFalsa(respuestas)
+    await m.procesar(mensaje({ jid: JID, id: 'a' + (++n), texto, anuncio, nombre: 'Perfil WA' }), 'notify')
+    await m.contestar(JID)
+    await vaciarCrm()
+  }
+  const leads = () => llamadas.filter(l => l.url.endsWith('/api/website/leads'))
+  const alGrupo = () => avisos.filter(a => a.grupos.includes('apc Millenium group'))
+
+  await turno('Quiero mi regalo', [textoIA('¡Hola! Soy Sofía 😊 ¿Cómo te llamas?')], { titulo: 'Regalo Georgia', cuerpo: 'Agenda tu cita en Georgia' })
+  assert.equal(leads().length, 1, 'registrado desde el primer contacto')
+  assert.equal(leads()[0].body.phone, '+15550909001')
+  assert.equal(leads()[0].headers['X-Integration-Key'], CLAVE_APC, 'con la clave de APC')
+  assert.equal(alGrupo().length, 0, 'prospecto nuevo: nada al grupo')
+
+  await turno('Soy Rosa Prueba', [herramienta('guardar_nombre', { nombre: 'Rosa Prueba' }), textoIA('¡Gracias, Rosa! ¿Prefieres girar la ruleta 🎡 o un premio sorpresa que te llevamos a tu casa?')])
+  assert.equal(leads().at(-1).body.name, 'Rosa Prueba')
+  await turno('Sorpresa', [herramienta('guardar_eleccion_regalo', { eleccion: 'sorpresa' }), textoIA('¡Perfecto! ¿En qué ciudad vives y tu código postal?')])
+  await turno('Norcross 30071', [herramienta('guardar_ubicacion', { ciudad: 'Norcross', estado: 'GA', codigo_postal: '30071', zona: 'georgia' }), textoIA('¿Qué día te queda mejor?')])
+  assert.equal(leads().at(-1).body.zip, '30071')
+  assert.equal(alGrupo().length, 0, 'ni por regalo ni por ubicación')
+
+  const inicio = calendario.consultarDisponibilidad({ zona: zonas.zonaPorId('georgia'), modalidad: 'presencial', tzCliente: 'America/New_York' }).sugerencias[0].inicio
+  await turno('El primero, 7 Calle Tres, Norcross GA 30071', [herramienta('agendar_cita', { modalidad: 'presencial', nombre: 'Rosa Prueba', inicio, direccion: '7 Calle Tres, Norcross GA 30071', ciudad: 'Norcross' }), textoIA('¡Listo!')])
+  await turno('Gracias, confirmo', [herramienta('confirmar_cita', {}), textoIA('¡Gracias!')])
+
+  assert.deepEqual([...new Set(llamadas.map(l => l.body.externalId))], ['wa:' + JID], 'un solo registro')
+  assert.ok(llamadas.some(l => l.body.event === 'appointment_scheduled' && l.body.prospectId === 'L-APC'), 'la cita en el mismo prospecto')
+  assert.equal(alGrupo().length, 1, 'un solo aviso al grupo')
+  assert.match(alGrupo()[0].texto, /Rosa Prueba[\s\S]*7 Calle Tres[\s\S]*Norcross[\s\S]*30071[\s\S]*Su regalo: Premio sorpresa/)
+  assert.ok(!/Carlos Aguirre/.test(alGrupo()[0].texto), 'sin nombre de distribuidor')
+  assert.equal(avisos.filter(a => a.grupos.length).length, 1)
+})

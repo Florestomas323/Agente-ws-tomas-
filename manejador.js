@@ -2,7 +2,7 @@
 // No depende de Baileys directamente: recibe funciones para enviar (así se puede probar sin WhatsApp).
 import { ajustes, config } from './config.js'
 import { crearEscritor } from './escritura.js'
-import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente } from './agente.js'
+import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente, mecanicaPropia } from './agente.js'
 import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta, imagenRuleta, textoEnlaceRuleta } from './ruleta.js'
 import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
@@ -172,6 +172,36 @@ export function filtrarLoteAppend (messages, esIdDelBot = () => false, tope = 10
 }
 
 /**
+ * Regalo de la cita, en texto, o '' si todavía no se sabe: el premio que ganó (ruleta o juego
+ * de la promoción), el premio sorpresa que eligió o, en las campañas con su propia mecánica
+ * (p. ej. Sombrero Encantado), la promoción cuyo regalo se revela en su juego.
+ */
+export function regaloDeCita (chat) {
+  if (chat?.regalo?.nombre) return chat.regalo.nombre + (chat.regalo.codigo ? ` (código ${chat.regalo.codigo})` : '')
+  if (chat?.eleccionRegalo?.opcion === 'sorpresa') return textoEleccion('sorpresa')
+  if (mecanicaPropia(chat)) return `Promoción ${ofertaPorId(chat.oferta)?.nombre || ''}`.trim()
+  return ''
+}
+
+/**
+ * ÚNICA condición para avisar al grupo de WhatsApp: una cita presencial agendada con TODOS sus
+ * datos. Devuelve lo que falta ([] = está completa y se puede avisar al grupo).
+ * Nombre, teléfono, ciudad o código postal, fecha y hora de la cita agendada y su regalo; la
+ * dirección va si la hay (la cita presencial ya la exige al agendarse).
+ */
+export function faltaParaAvisoGrupo (cita, chat) {
+  const falta = []
+  if (!cita || cita.estado !== 'agendada') return ['cita agendada']
+  if (cita.modalidad === 'meet') return ['cita presencial (las de Google Meet solo le llegan a Tomás)']
+  if (!String(cita.nombre || chat?.nombreReal || '').trim()) falta.push('nombre')
+  if (String(cita.telefono || chat?.telefono || '').replace(/\D/g, '').length < 7) falta.push('teléfono')
+  if (!(cita.ciudad || cita.codigoPostal || chat?.ciudad || chat?.codigoPostal)) falta.push('ciudad o código postal')
+  if (!cita.inicio || !DateTime.fromISO(cita.inicio).isValid) falta.push('fecha y hora')
+  if (!regaloDeCita(chat)) falta.push('regalo')
+  return falta
+}
+
+/**
  * @param {object} io
  * @param {(jid:string, texto:string)=>Promise<void>} io.enviarTexto
  * @param {(jid:string, activo:boolean)=>Promise<void>} io.escribiendo
@@ -196,7 +226,10 @@ export function crearManejador (io) {
     permitirCompania: clientePreguntoCompania(chat?.historial || []),
     nombresCliente: [chat?.nombre, chat?.nombreReal, ...nombres]
   })
-  const avisarZona = (chat, textoOriginal, { modalidad, nombres = [] } = {}) => {
+  // Los GRUPOS de WhatsApp solo reciben la cita completa (avisarCitaLista, que pasa alGrupo):
+  // todo lo demás (prospecto nuevo, regalo, ubicación, cancelaciones, recordatorios…) va a Tomás
+  // y a los números de la zona, nunca al grupo.
+  const avisarZona = (chat, textoOriginal, { modalidad, nombres = [], alGrupo = false } = {}) => {
     const texto = sinNombresDistribuidor(textoOriginal, {
       historial: chat?.historial || [],
       permitirCompania: clientePreguntoCompania(chat?.historial || []),
@@ -208,7 +241,7 @@ export function crearManejador (io) {
    // Prospecto nuevo sin zona asignada: se avisa a la primera zona de su workspace.
    const zona  = zonaAsignada || (!z ? zonasDelWorkspace(chat?.workspaceId)[0] || null : null)
     if (modalidad === 'meet') return io.avisar(texto, [], [])
-    return io.avisar(texto, numerosDeZona(zona), gruposDeZona(zona))
+    return io.avisar(texto, numerosDeZona(zona), alGrupo ? gruposDeZona(zona) : [])
   }
   const modalidadTexto = (c) => c.modalidad === 'meet'
     ? `📹 Google Meet${c.meetEnlace ? ' — ' + c.meetEnlace : ' — falta el enlace, envíaselo antes de la cita'} (regalo: se envía a su casa después)`
@@ -237,6 +270,41 @@ export function crearManejador (io) {
     return partes.length ? '\n' + partes.join('\n') : ''
   }
   const crmAhora = () => procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
+
+  /** Texto de la cita completa (el que recibe el grupo) */
+  const textoCitaLista = (c, ch, jid, encabezado = '🗓️ *Nueva cita agendada*') =>
+    `${encabezado}\n${c.nombre || ch.nombreReal}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
+    `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` +
+    `\n📱 ${numeroBonito(c.telefono || tel(ch, jid))}` + (c.notas ? `\n📝 ${c.notas}` : '') +
+    `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + `\n🎁 Su regalo: ${regaloDeCita(ch)}` + etiquetaRegalo(ch) + (ch.anuncio ? `\n📢 ${ch.anuncio}` : '')
+
+  /**
+   * Aviso al grupo de la zona: SOLO si faltaParaAvisoGrupo() no encuentra nada que falte, y una
+   * sola vez por cita (cita.avisoGrupo). Es el único lugar que pasa alGrupo: true.
+   * @returns {Promise<boolean>} si se avisó al grupo
+   */
+  async function avisarCitaLista (jid, cita, encabezado) {
+    const c = listarCitas().find(x => x.id === cita?.id) || cita
+    const ch = obtenerChat(jid)
+    if (!c || !ch || c.avisoGrupo) return false
+    const falta = faltaParaAvisoGrupo(c, ch)
+    if (falta.length) {
+      console.log(`[AVISO-GRUPO] ${idPrivado(jid)} cita=${c.id} sin_aviso falta=${falta.join('|')}`)
+      return false
+    }
+    actualizarCita(c.id, { avisoGrupo: Date.now() }) // antes de enviar: nunca dos avisos de la misma cita
+    console.log(`[AVISO-GRUPO] ${idPrivado(jid)} cita=${c.id} enviado`)
+    await avisarZona(ch, textoCitaLista(c, ch, jid, encabezado), { modalidad: c.modalidad, nombres: [c.nombre], alGrupo: true })
+      .catch(e => console.error('Aviso de cita al grupo falló', e.message))
+    return true
+  }
+
+  /** Si una cita ya agendada se completó después (llegó su regalo, su ciudad…), ahora sí va al grupo */
+  async function revisarCitasListas (jid) {
+    for (const c of citasVigentes(jid)) {
+      if (c.modalidad !== 'meet' && !c.avisoGrupo && c.avisoCita) await avisarCitaLista(jid, c, '✅ *Cita lista* (ya tiene todos sus datos)')
+    }
+  }
 
   const temporizadores = new Map()
   const ocupados = new Set()
@@ -314,6 +382,7 @@ export function crearManejador (io) {
     const ch = obtenerChat(jid)
     if (!ch?.ruletaEnviada) return
     console.log(`[REGALO] ${idPrivado(jid)} enlace pendiente de ruleta enviado`)
+    // aviso interno (Tomás y números de la zona); al grupo solo va la cita completa
     await avisarZona(ch, `🎡 *${ch.nombreReal || ch.nombre || 'Prospecto'}* ya recibió su enlace de la ruleta (lo tenía pendiente)${etiquetaRegalo(ch)}\n📱 ${numeroBonito(tel(ch, jid))}`).catch(() => {})
     sincronizarProspecto(jid)
     crmAhora()
@@ -421,6 +490,8 @@ export function crearManejador (io) {
   /** Avisos y CRM según lo que pasó en la respuesta */
   async function despuesDeResponder (jid, r) {
     let crm = false
+    // registro progresivo: el nombre se escribe en el MISMO registro de Royal Sales IA
+    if (r.nombre) { sincronizarProspecto(jid); crm = true }
     if (r.ubicacion?.otroWorkspace) {
       const ch = obtenerChat(jid)
       await avisarDueno(`🧭 *${ch.nombre || 'Un prospecto'}* vive en la zona "${r.ubicacion.otroWorkspace.zona}", que es de ${nombreWorkspace(r.ubicacion.otroWorkspace.workspaceId)}.\nSigue en ${nombreWorkspace(ch.workspaceId)} (su workspace no cambia solo). Si hay que pasarlo, hazlo a mano.\n📱 ${numeroBonito(tel(ch, jid))}`).catch(() => {})
@@ -472,6 +543,9 @@ export function crearManejador (io) {
         `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` + (motivo ? `\nDijo: "${String(motivo).slice(0, 160)}"` : '') +
         `\n📱 ${numeroBonito(nueva.telefono || digitos(jid))}`,
         { modalidad, nombres: [nueva.nombre] })
+      // la cita nueva es otra cita: si está completa, el grupo recibe su aviso (una vez)
+      actualizarCita(nueva.id, { avisoCita: Date.now() })
+      await avisarCitaLista(jid, nueva, `🔁 *Cita cambiada* (antes: ${formatoCita(anterior)})`)
       if (r.errorCalendario) await avisarDueno(`⚠️ La nueva cita de ${nueva.nombre} quedó guardada, pero no pude crearla en Google Calendar: ${r.errorCalendario}`).catch(() => {})
       sincronizarEstado(jid, 'appointment_rescheduled', {
         appointment: citaParaCrm(nueva, formatoCita(nueva)),
@@ -483,13 +557,17 @@ export function crearManejador (io) {
     if (r.cita) {
       const c = r.cita
       const ch = obtenerChat(jid)
-      await avisarZona(ch,
-        `🗓️ *Nueva cita agendada*\n${c.nombre}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
-        `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` +
-        `\n📱 ${numeroBonito(c.telefono || digitos(jid))}` + (c.notas ? `\n📝 ${c.notas}` : '') +
-        `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + etiquetaRegalo(ch) + (ch.anuncio ? `\n📢 ${ch.anuncio}` : ''),
+      actualizarCita(c.id, { avisoCita: Date.now() })
+      // completa → un solo aviso (Tomás, números y grupo); incompleta → solo Tomás y números, con lo que falta
+      const alGrupo = await avisarCitaLista(jid, c)
+      if (!alGrupo) {
+        const falta = c.modalidad === 'meet' ? [] : faltaParaAvisoGrupo(c, ch)
+        await avisarZona(ch, textoCitaLista(c, ch, jid) +
+          (falta.length ? `\n⏳ Al grupo todavía no se avisa: falta ${falta.join(', ')}. Se avisa solo en cuanto esté completa.` : ''),
         { modalidad: c.modalidad, nombres: [c.nombre] })
+      }
       if (r.errorCalendario) await avisarDueno(`⚠️ La cita de ${c.nombre} quedó guardada, pero no pude crearla en Google Calendar: ${r.errorCalendario}`).catch(() => {})
+      sincronizarProspecto(jid) // nombre, ciudad, ZIP y regalo al día en su registro
       sincronizarEstado(jid, 'appointment_scheduled', {
         appointment: citaParaCrm(c, formatoCita(c)),
         schedulePreference: `Cita (${c.modalidad === 'meet' ? 'Google Meet' : 'presencial'}): ${formatoCita(c)}`.slice(0, 240)
@@ -516,6 +594,7 @@ export function crearManejador (io) {
         `\nMotivo: ${r.humano.motivo}\nResumen: ${r.humano.resumen}\n${etiquetaZona(ch)}${etiquetaOferta(ch)}${etiquetaRegalo(ch)}`
       )
     }
+    if (r.ubicacion || r.eleccionRegalo || r.nombre) await revisarCitasListas(jid)
     if (crm) crmAhora()
   }
 
@@ -639,7 +718,10 @@ export function crearManejador (io) {
           `\n${etiquetaZona(ch)}${etiquetaOferta(ch)}`
         ).catch(e => console.error('Aviso de nuevo prospecto falló', e.message))
       }
-      if (ch.zona) { sincronizarProspecto(jid); crmAhora() }
+      // registro progresivo: entra a Royal Sales IA desde el primer contacto (con su teléfono),
+      // aunque todavía no se sepa su nombre ni su ciudad
+      sincronizarProspecto(jid)
+      crmAhora()
     }
     if (chat.estado === 'prospecto' && botActivo()) {
       porLeer.set(jid, [...(porLeer.get(jid) || []), msg.key].slice(-20))
@@ -678,7 +760,9 @@ export function crearManejador (io) {
       (usadoPor ? `\n⚠️ Ese código ya lo había usado otro número (${numeroBonito(obtenerChat(usadoPor)?.telefono || digitos(usadoPor))}). Revísalo.` : '') +
       `\n${cita ? '🗓️ Cita: ' + formatoCita(cita) : 'Todavía sin cita'}\n📱 ${numeroBonito(tel(ch, jid))}`,
       { modalidad: cita?.modalidad }).catch(() => {})
+    sincronizarProspecto(jid) // premio y código en su mismo registro
     sincronizarEstado(jid, 'progress')
+    await revisarCitasListas(jid)
     crmAhora()
   }
 
@@ -702,6 +786,8 @@ export function crearManejador (io) {
     asegurarWorkspace(jid)
     const chat = obtenerChat(jid)
     const ultimo = chat?.historial?.[chat.historial.length - 1]
+    // registro progresivo: un chat activado a mano también entra (o se pone al día) en Royal Sales IA
+    if (chat?.estado === 'prospecto') { sincronizarProspecto(jid); crmAhora() }
     if (chat?.estado === 'prospecto' && ultimo?.rol === 'cliente' && botActivo()) programarRespuesta(jid)
   }
 

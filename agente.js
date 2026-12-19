@@ -27,6 +27,15 @@ const MODALIDAD = { type: 'string', enum: ['presencial', 'meet'], description: '
 
 const HERRAMIENTAS = [
   {
+    name: 'guardar_nombre',
+    description: 'Guarda el nombre del cliente apenas te lo diga (o si lo corrige). Queda en su registro de Royal Sales IA. No envía nada al cliente.',
+    input_schema: {
+      type: 'object',
+      properties: { nombre: { type: 'string', description: 'Nombre del cliente, tal como lo dijo' } },
+      required: ['nombre']
+    }
+  },
+  {
     name: 'guardar_ubicacion',
     description: 'Guarda en qué ciudad, estado y código postal vive el cliente y lo asigna a su zona. Úsala apenas sepas su ciudad (o su código postal), antes de consultar horarios. Si después dice otra ciudad, úsala de nuevo.',
     input_schema: {
@@ -433,6 +442,15 @@ function extraCalendario (chat, modalidad) {
 }
 
 async function ejecutar (nombre, entrada, chat, resultado) {
+  if (nombre === 'guardar_nombre') {
+    const n = String(entrada.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (!n) return { ok: false, nota: 'No llegó ningún nombre.' }
+    if (n !== chat.nombreReal) {
+      crearOActualizarChat(chat.id, { nombreReal: n })
+      resultado.nombre = n
+    }
+    return { ok: true, nota: 'Nombre guardado. Sigue con el siguiente paso (si aún no se la hiciste, la pregunta de cómo quiere su regalo: ruleta o premio sorpresa).' }
+  }
   if (nombre === 'guardar_ubicacion') {
     const ciudad = String(entrada.ciudad || '').trim().slice(0, 80)
     // el ZIP guardado solo se reutiliza si es la misma ciudad (si se mudó, no arrastra el estado viejo)
@@ -521,6 +539,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     })
     if (!r.ok) return { agendada: false, motivo: r.motivo }
     crearOActualizarChat(chat.id, { nombreReal: entrada.nombre, aceptoDemo: chat.aceptoDemo || Date.now() })
+    if (entrada.nombre && entrada.nombre !== chat.nombreReal) resultado.nombre = entrada.nombre
     marcarAvance(chat.id, 'cita', 'Cita agendada')
     resultado.cita = r.cita
     resultado.errorCalendario = r.errorCalendario
