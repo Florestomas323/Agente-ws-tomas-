@@ -1,6 +1,6 @@
 // Seguimiento al que deja de responder a mitad del flujo (Impact y APC, ajustes.qa.json).
-// 1.er seguimiento (24 h): «¿Sigues interesada en recibir tu regalo premium para tu cocina,
-// gratis?» (o en inglés) + invitación al paso exacto donde se quedó. 2.º (72 h): el de la IA.
+// 1.er seguimiento (2 h): «¿Sigues interesada en recibir tu regalo premium para tu cocina,
+// gratis?» (o en inglés) + invitación al paso exacto donde se quedó. 24 h y 72 h: los de la IA.
 // Solo entre 10:00 y 19:00 hora del cliente, sin duplicar. Datos ficticios.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -127,69 +127,81 @@ test('S01: el 1.er seguimiento en español e inglés y su invitación según el 
   ajustes.ruletaUrl = ''
 })
 
-test('S02 Impact: a las 24 h, dentro de 10:00–19:00, sale UN mensaje (el de Tomás), es el 1.er seguimiento y no se duplica', async () => {
+/**
+ * Reloj fijo para todo (Date.now y luxon): `local` = hora del cliente en `zona`, hoy + `dia` días.
+ * Devuelve el instante (ms).
+ */
+const ahoraReal = Date.now
+function reloj (zona, hora, minuto = 0, dia = 0) {
+  const t = DateTime.fromMillis(ahoraReal()).setZone(zona).plus({ days: dia }).set({ hour: hora, minute: minuto, second: 0, millisecond: 0 }).toMillis()
+  Date.now = () => t
+  Settings.now = () => t
+  return t
+}
+test.afterEach(() => { Date.now = ahoraReal })
+/** Prospecto que escribió por última vez en el instante `t` (Sofía le contestó al segundo) */
+function calladoDesde (t, extra = {}) {
+  const r = callado({ horas: 0, ...extra })
+  const h = almacen.obtenerChat(r.jid).historial
+  h[0].t = t
+  h[1].t = t + 1000
+  return r
+}
+/** Una revisión periódica (como las de cada pocos minutos) a la hora indicada */
+async function revisarA (zona, hora, minuto = 0, dia = 0) {
+  reloj(zona, hora, minuto, dia)
+  const s = io()
+  await crearManejador(s).revisarSeguimientos()
+  return s.enviados
+}
+
+test('S02 Impact: a las 2 h sale UN mensaje (el de Tomás), es el 1.er seguimiento y no se duplica', async () => {
   almacen._reiniciarParaPruebas()
   ajustes.ruletaUrl = URL
-  const { jid, tel } = callado({ nombreReal: 'Ana', eleccionRegalo: { opcion: 'ruleta' }, ruletaEnviada: Date.now() - 25 * H })
+  const t = reloj('America/Chicago', 11)
+  const { jid, tel } = calladoDesde(t, { nombreReal: 'Ana', eleccionRegalo: { opcion: 'ruleta' }, ruletaEnviada: t })
   const ia = iaFalsa()
   fetchFalso()
-  horaLocal('America/Chicago', 11)
-  const salida = io()
-  const m = crearManejador(salida)
-  await m.revisarSeguimientos()
-  assert.deepEqual(salida.enviados, [`${PREGUNTA_ES} Solo te falta girar tu ruleta 🎡 y volver con tu premio para agendar tu cita. Aquí está tu enlace: ${URL}/?c=${ruleta.codigoRuleta(tel)}`])
-  assert.equal(ia.length, 0, 'el 1.er seguimiento no lo inventa la IA')
-  assert.equal(almacen.obtenerChat(jid).seguimiento.n, 1, 'cuenta como el 1.er seguimiento programado')
-  assert.equal(almacen.obtenerChat(jid).historial.at(-1).texto, salida.enviados[0])
-  // otra revisión (cada pocos minutos) no lo repite ni manda el de 72 h antes de tiempo
-  await m.revisarSeguimientos()
-  await crearManejador(salida).revisarSeguimientos()
-  assert.equal(salida.enviados.length, 1, 'sin duplicados')
+  assert.deepEqual(await revisarA('America/Chicago', 12, 59), [], '1 h 59 min: todavía no')
+  const enviados = await revisarA('America/Chicago', 13, 0)
+  assert.deepEqual(enviados, [`${PREGUNTA_ES} Solo te falta girar tu ruleta 🎡 y volver con tu premio para agendar tu cita. Aquí está tu enlace: ${URL}/?c=${ruleta.codigoRuleta(tel)}`])
+  assert.equal(ia.length, 0, 'el de 2 h no lo inventa la IA')
+  assert.deepEqual([almacen.obtenerChat(jid).seguimiento.n, almacen.obtenerChat(jid).seguimiento.h], [1, 2], 'es el 1.er seguimiento (marca de 2 h)')
+  assert.equal(almacen.obtenerChat(jid).historial.at(-1).texto, enviados[0])
+  // las revisiones siguientes (cada pocos minutos) no lo repiten
+  for (const [h, m] of [[13, 5], [15, 0], [18, 59]]) assert.deepEqual(await revisarA('America/Chicago', h, m), [], `${h}:${m}`)
   ajustes.ruletaUrl = ''
 })
 
-test('S03: tiempos de 24 h y 72 h (desde su último mensaje) y nada más después', async () => {
+test('S03: esquema completo 2 h → 24 h → 72 h desde su último mensaje, y nada más después', async () => {
   almacen._reiniciarParaPruebas()
-  horaLocal('America/Chicago', 12)
   fetchFalso()
-  // 23 h: todavía no
-  const a = callado({ horas: 23, nombreReal: 'Ana', eleccionRegalo: { opcion: 'sorpresa' }, ciudad: 'Dallas' })
-  let ia = iaFalsa()
-  let s = io()
-  await crearManejador(s).revisarSeguimientos()
-  assert.deepEqual(s.enviados, [], '23 h: no')
-  assert.equal(almacen.obtenerChat(a.jid).seguimiento, undefined)
-
-  // 25 h: el 1.er seguimiento (paso cita)
-  almacen._reiniciarParaPruebas()
-  const b = callado({ horas: 25, nombreReal: 'Ana', eleccionRegalo: { opcion: 'sorpresa' }, ciudad: 'Dallas', codigoPostal: '75201' })
-  s = io()
-  await crearManejador(s).revisarSeguimientos()
-  assert.deepEqual(s.enviados, [`${PREGUNTA_ES} Tu premio sorpresa te espera 🎁 ¿Qué día y hora te quedan mejor para agendar tu cita?`])
+  const t = reloj('America/Chicago', 11)
+  const { jid } = calladoDesde(t, { nombreReal: 'Ana', eleccionRegalo: { opcion: 'sorpresa' }, ciudad: 'Dallas', codigoPostal: '75201' })
+  let ia = iaFalsa('no se usa')
+  // 2 h (13:00): el mensaje de Tomás, paso cita
+  assert.deepEqual(await revisarA('America/Chicago', 13), [`${PREGUNTA_ES} Tu premio sorpresa te espera 🎁 ¿Qué día y hora te quedan mejor para agendar tu cita?`])
   assert.equal(ia.length, 0)
-
-  // 50 h con el 1.º ya enviado: el de 72 h todavía no
-  almacen.obtenerChat(b.jid).historial.forEach(h => { h.t -= 25 * H })
-  s = io()
-  await crearManejador(s).revisarSeguimientos()
-  assert.deepEqual(s.enviados, [], 'entre 24 h y 72 h: nada')
-
-  // 73 h: el 2.º (último), el de siempre de la IA
-  almacen.obtenerChat(b.jid).historial.forEach(h => { h.t -= 23 * H })
-  ia = iaFalsa('Cuando quieras, aquí estoy 😊 Tu regalo premium te espera.')
-  s = io()
-  await crearManejador(s).revisarSeguimientos()
-  assert.deepEqual(s.enviados, ['Cuando quieras, aquí estoy 😊 Tu regalo premium te espera.'])
+  // entre 2 h y 24 h: nada
+  assert.deepEqual(await revisarA('America/Chicago', 18, 0), [])
+  assert.deepEqual(await revisarA('America/Chicago', 10, 59, 1), [], '23 h 59 min: no')
+  // 24 h (11:00 del día siguiente): el de siempre, escrito por la IA (retoma donde quedaron)
+  ia = iaFalsa('¡Hola de nuevo! ¿Te aparto un horario para tu cita? 😊')
+  assert.deepEqual(await revisarA('America/Chicago', 11, 0, 1), ['¡Hola de nuevo! ¿Te aparto un horario para tu cita? 😊'])
   assert.equal(ia.length, 1)
-  assert.equal(almacen.obtenerChat(b.jid).seguimiento.n, 2)
-  assert.doesNotMatch(s.enviados[0], /Sigues interesada/, 'la pregunta de Tomás no se repite en el 2.º')
-
-  // después de los dos, nunca más
-  almacen.obtenerChat(b.jid).historial.forEach(h => { h.t -= 200 * H })
-  s = io()
-  await crearManejador(s).revisarSeguimientos()
-  assert.deepEqual(s.enviados, [])
-
+  assert.match(ia[0].messages.at(-1).content, /pasó un día sin que conteste/, 'nota del seguimiento de 24 h, como antes')
+  assert.deepEqual([almacen.obtenerChat(jid).seguimiento.n, almacen.obtenerChat(jid).seguimiento.h], [2, 24])
+  // entre 24 h y 72 h: nada
+  assert.deepEqual(await revisarA('America/Chicago', 15, 0, 2), [])
+  assert.deepEqual(await revisarA('America/Chicago', 10, 59, 3), [])
+  // 72 h: el último, de la IA
+  ia = iaFalsa('Cuando quieras, aquí estoy 😊 Tu regalo premium te espera.')
+  assert.deepEqual(await revisarA('America/Chicago', 11, 0, 3), ['Cuando quieras, aquí estoy 😊 Tu regalo premium te espera.'])
+  assert.match(ia[0].messages.at(-1).content, /último seguimiento/)
+  assert.deepEqual([almacen.obtenerChat(jid).seguimiento.n, almacen.obtenerChat(jid).seguimiento.h], [3, 72])
+  // después de los tres, nunca más; la pregunta de Tomás salió una sola vez
+  assert.deepEqual(await revisarA('America/Chicago', 12, 0, 6), [])
+  assert.equal(almacen.obtenerChat(jid).historial.filter(h => h.texto.includes('Sigues interesada')).length, 1)
   // si contesta, los seguimientos vuelven a empezar desde su nuevo mensaje (lo hace contestar())
   assert.ok(fs.readFileSync('manejador.js', 'utf8').includes("if (chat.seguimiento) crearOActualizarChat(jid, { seguimiento: null })"))
 })
@@ -199,7 +211,7 @@ test('S04: solo entre 10:00 y 19:00 hora del cliente (Impact en Texas, APC en Ge
     almacen._reiniciarParaPruebas()
     fetchFalso()
     iaFalsa()
-    const { jid } = callado({ nombreReal: 'Ana' })
+    const { jid } = callado({ horas: 3, nombreReal: 'Ana' })
     horaLocal('America/Chicago', hora, minuto)
     const s = io()
     await crearManejador(s).revisarSeguimientos()
@@ -210,8 +222,8 @@ test('S04: solo entre 10:00 y 19:00 hora del cliente (Impact en Texas, APC en Ge
   almacen._reiniciarParaPruebas()
   fetchFalso()
   iaFalsa()
-  const tx = callado({ nombreReal: 'Ana' })
-  const ga = callado({ nombreReal: 'Eva', ws: 'apc' })
+  const tx = callado({ horas: 3, nombreReal: 'Ana' })
+  const ga = callado({ horas: 3, nombreReal: 'Eva', ws: 'apc' })
   horaLocal('America/Chicago', 9, 30)
   assert.equal(DateTime.now().setZone('America/New_York').hour, 10)
   const s = io()
@@ -222,8 +234,57 @@ test('S04: solo entre 10:00 y 19:00 hora del cliente (Impact en Texas, APC en Ge
   // Impact y APC tienen la misma configuración
   for (const f of ['ajustes.qa.json', 'ajustes.apc.json']) {
     const seg = JSON.parse(fs.readFileSync(f, 'utf8')).seguimiento
-    assert.deepEqual([seg.activo, seg.horas, seg.desde, seg.hasta], [true, [24, 72], '10:00', '19:00'], f)
+    assert.deepEqual([seg.activo, seg.horas, seg.desde, seg.hasta], [true, [2, 24, 72], '10:00', '19:00'], f)
   }
+})
+
+test('S06 APC: las 2 h caen fuera de la ventana (dejó de contestar a las 18:30) → sale a las 10:00 del día siguiente, en inglés si habla inglés', async () => {
+  almacen._reiniciarParaPruebas()
+  fetchFalso()
+  const ia = iaFalsa('no se usa')
+  const NY = 'America/New_York'
+  const t = reloj(NY, 18, 30)
+  const { jid } = calladoDesde(t, { ws: 'apc', idioma: 'en', nombreReal: 'Ann', ciudad: 'Norcross', codigoPostal: '30071', eleccionRegalo: { opcion: 'ruleta' }, regalo: { nombre: 'Blender', codigo: 'ABC234', origen: 'ruleta' } })
+  assert.deepEqual(await revisarA(NY, 20, 30), [], '20:30 (2 h): fuera de la ventana')
+  assert.deepEqual(await revisarA(NY, 23, 0), [])
+  assert.deepEqual(await revisarA(NY, 9, 59, 1), [], '9:59: todavía cerrada')
+  assert.deepEqual(await revisarA(NY, 10, 0, 1), [`${PREGUNTA_EN} Your Blender is waiting for you 🎁 What day and time work best to schedule your appointment?`], '10:00: sale')
+  assert.equal(ia.length, 0)
+  assert.equal(almacen.obtenerChat(jid).seguimiento.h, 2)
+  assert.deepEqual(await revisarA(NY, 10, 5, 1), [], 'una sola vez')
+  // el de 24 h sigue en su hora (18:30 del día siguiente, dentro de la ventana), como antes
+  assert.deepEqual(await revisarA(NY, 18, 29, 1), [])
+  iaFalsa('Hi again! Would you like me to save a time for your appointment? 😊')
+  assert.deepEqual(await revisarA(NY, 18, 30, 1), ['Hi again! Would you like me to save a time for your appointment? 😊'])
+  assert.equal(almacen.obtenerChat(jid).seguimiento.h, 24)
+})
+
+test('S07: sin duplicar — nunca dos seguimientos seguidos aunque haya varias marcas vencidas, y los registros de antes siguen su cuenta', async () => {
+  // el servicio estuvo apagado: lleva 30 h callado y no recibió ninguno → sale UNO (el de Tomás) y el siguiente es el de 72 h
+  almacen._reiniciarParaPruebas()
+  fetchFalso()
+  const t = reloj('America/Chicago', 12)
+  const a = calladoDesde(t - 30 * H, { nombreReal: 'Ana' })
+  let ia = iaFalsa('no se usa')
+  let s = io()
+  await crearManejador(s).revisarSeguimientos()
+  await crearManejador(s).revisarSeguimientos()
+  assert.deepEqual(s.enviados, [`${PREGUNTA_ES} Dime si prefieres girar la ruleta 🎡 o un premio sorpresa que te llevamos a tu casa, y seguimos 😊`], 'uno solo')
+  assert.equal(ia.length, 0)
+  assert.equal(almacen.obtenerChat(a.jid).seguimiento.h, 24, 'cubre hasta la marca de 24 h')
+  assert.deepEqual(await revisarA('America/Chicago', 18, 0), [], 'no le sigue el de 24 h enseguida')
+
+  // un chat que ya tenía el de 24 h con el esquema anterior (seguimiento.n = 1, sin marca) no lo recibe otra vez
+  almacen._reiniciarParaPruebas()
+  reloj('America/Chicago', 12)
+  const b = calladoDesde(Date.now() - 30 * H, { nombreReal: 'Ana', seguimiento: { n: 1, t: Date.now() - 6 * H } })
+  ia = iaFalsa('no se usa')
+  s = io()
+  await crearManejador(s).revisarSeguimientos()
+  assert.deepEqual(s.enviados, [], 'ni el de 2 h ni el de 24 h de nuevo')
+  ia = iaFalsa('Cuando quieras, aquí estoy 😊')
+  assert.deepEqual(await revisarA('America/Chicago', 12, 0, 2), ['Cuando quieras, aquí estoy 😊'], 'sigue con el de 72 h')
+  assert.deepEqual([almacen.obtenerChat(b.jid).seguimiento.n, almacen.obtenerChat(b.jid).seguimiento.h], [2, 72])
 })
 
 test('S05: no hay seguimiento si ya agendó, canceló, dijo que no, o lo atiende una persona', async () => {

@@ -875,7 +875,8 @@ export function crearManejador (io) {
     const conf = ajustes.seguimiento || {}
     if (conf.activo === false || !botActivo()) return
     if (io.conectado && !io.conectado()) return
-    const horas = Array.isArray(conf.horas) && conf.horas.length ? conf.horas : [24, 72]
+    // marcas en horas desde su último mensaje (Impact y APC: 2, 24 y 72)
+    const horas = (Array.isArray(conf.horas) && conf.horas.length ? conf.horas : [24, 72]).map(Number).filter(h => h > 0).sort((a, b) => a - b)
     const [dh, dm] = String(conf.desde || '10:00').split(':').map(Number)
     const [hh, hm] = String(conf.hasta || '19:00').split(':').map(Number)
     for (const chat of listarChats()) {
@@ -885,27 +886,35 @@ export function crearManejador (io) {
       const ult = chat.historial[chat.historial.length - 1]
       const ultCliente = [...chat.historial].reverse().find(h => h.rol === 'cliente')
       if (!ult || !ultCliente || ult.rol !== 'bot') continue // solo si Sofía fue la última en escribir
-      const hechos = chat.seguimiento?.n || 0
-      if (hechos >= horas.length) continue
-      if (Date.now() - ultCliente.t < horas[hechos] * 3600_000) continue
+      // qué marca se mandó ya: seguimiento.h (o, en registros de antes, n=1 → 24 h y n=2 → 72 h)
+      const previo = chat.seguimiento
+      const hechos = previo?.n || 0
+      const hEnviada = !previo ? 0 : Number.isFinite(previo.h) ? previo.h : ([24, 72][hechos - 1] ?? Infinity)
+      const transcurrido = Date.now() - ultCliente.t
+      // marcas vencidas y sin mandar; si hay varias (el servicio estuvo apagado o la ventana cerrada
+      // mucho tiempo), sale UNA sola (la más reciente): nunca dos seguimientos seguidos
+      const vencidas = horas.map((h, i) => ({ h, i })).filter(x => x.h > hEnviada && transcurrido >= x.h * 3600_000)
+      if (!vencidas.length) continue
+      const marca = vencidas.at(-1)
       const local = DateTime.now().setZone(tzDelCliente(chat))
       const minutos = local.hour * 60 + local.minute
       if (minutos < dh * 60 + (dm || 0) || minutos > hh * 60 + (hm || 0)) continue
       ocupados.add(chat.id)
       try {
-        // 1.er seguimiento (24 h): la pregunta de Tomás + invitación al paso donde se quedó (fijo,
-        // en su idioma). Este ES el primer seguimiento: no hay otro mensaje aparte. El 2.º (72 h)
-        // lo escribe la IA, como siempre.
-        const primero = hechos === 0 ? textoSeguimiento(chat) : null
-        if (primero) console.log(`[SEGUIMIENTO] ${idPrivado(chat.id)} n=1 paso=${primero.paso} idioma=${primero.idioma}`)
-        const r = primero || await responder(chat.id, { seguimiento: hechos + 1 })
+        // 1.er seguimiento (2 h): la pregunta de Tomás + invitación al paso donde se quedó (fijo, en
+        // su idioma). Es ESE seguimiento, no uno aparte. Los siguientes (24 h y 72 h) los escribe la
+        // IA como siempre: el de 24 h retoma donde quedaron y el último deja la puerta abierta.
+        const primero = !previo ? textoSeguimiento(chat) : null
+        const ultimo = marca.i === horas.length - 1
+        console.log(`[SEGUIMIENTO] ${idPrivado(chat.id)} n=${hechos + 1} marca=${marca.h}h ${primero ? `paso=${primero.paso} idioma=${primero.idioma}` : (ultimo ? 'ultimo' : 'ia')}`)
+        const r = primero || await responder(chat.id, { seguimiento: ultimo ? 2 : 1 })
         const ahoraChat = obtenerChat(chat.id)
         if (!r.texto || ahoraChat.estado !== 'prospecto' || ahoraChat.historial.at(-1)?.t !== ult.t) continue
         const sigue = () => obtenerChat(chat.id)?.estado === 'prospecto' && obtenerChat(chat.id).historial.at(-1)?.rol === 'bot'
         const salieron = await enviarBurbujas(chat.id, r.texto, 2, { seguir: sigue })
         await apagarEscribiendo(chat.id)
         if (!salieron.length) continue
-        crearOActualizarChat(chat.id, { seguimiento: { n: hechos + 1, t: Date.now() } })
+        crearOActualizarChat(chat.id, { seguimiento: { n: hechos + 1, t: Date.now(), h: marca.h } })
         // si su enlace de la ruleta seguía pendiente, sale con el seguimiento
         const pendiente = enlaceRuletaPendiente(obtenerChat(chat.id))
         if (pendiente && sigue()) {
@@ -913,7 +922,7 @@ export function crearManejador (io) {
           await apagarEscribiendo(chat.id)
           await avisarRuletaPendienteEnviada(chat.id)
         }
-        console.log(`Seguimiento ${hechos + 1} enviado a ${idPrivado(chat.id)}`)
+        console.log(`Seguimiento ${hechos + 1} (${marca.h} h) enviado a ${idPrivado(chat.id)}`)
       } catch (e) {
         console.error('No pude enviar el seguimiento', idPrivado(chat.id), e.message)
       } finally {
