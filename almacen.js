@@ -46,6 +46,9 @@ export function obtenerChat (id) {
 
 export function crearOActualizarChat (id, cambios = {}) {
   if (typeof id !== 'string' || !id || ['__proto__', 'constructor', 'prototype'].includes(id)) throw new Error('id de chat inválido')
+  // Un chat recién eliminado no lo resucita un trabajo que ya estaba en vuelo
+  // (respuesta del CRM, resumen…): solo un mensaje nuevo de la persona lo vuelve a crear.
+  if (!obtenerChat(id) && eliminados.has(id)) return undefined
   const actual = obtenerChat(id) || { id, estado: 'conocido', historial: [], creado: Date.now(), respuestasHoy: { dia: '', n: 0 } }
   const limpios = { ...cambios }
   // El workspace NO se cambia por aquí: solo fijarWorkspace() lo escribe, y una sola vez.
@@ -102,6 +105,27 @@ export function contarRespuesta (id, hoy) {
 
 export function listarChats () {
   return Object.values(datos.chats).sort((a, b) => (b.actualizado || 0) - (a.actualizado || 0))
+}
+
+/**
+ * Borra un chat (Eliminar desde Royal Sales IA). Solo el chat: las citas, los
+ * códigos de regalo usados y la auditoría se conservan; el prospecto en Royal
+ * Sales IA tampoco se toca. Si la persona vuelve a escribir, entra como chat
+ * nuevo según las reglas normales de recepción.
+ * @returns {boolean} true si existía y se borró
+ */
+/** Chats eliminados en este proceso (solo memoria): ver crearOActualizarChat */
+const eliminados = new Set()
+
+/** Un mensaje nuevo de esa persona: el chat ya se puede volver a crear */
+export function olvidarEliminado (id) { eliminados.delete(id) }
+
+export function eliminarChat (id) {
+  if (!obtenerChat(id)) return false
+  delete datos.chats[id]
+  eliminados.add(id)
+  guardar()
+  return true
 }
 
 export function marcarConocidos (ids) {
@@ -272,6 +296,7 @@ export function migrarWorkspaces (resolver) {
 
 /** Solo para pruebas */
 export function _reiniciarParaPruebas () {
+  eliminados.clear()
   datos = { botActivo: true, chats: {}, citas: [], idsProcesados: [], crmCola: [], codigosRegalo: {}, crmFallidos: [], auditoria: [], sesiones: {} }
 }
 
