@@ -5,6 +5,8 @@
 //    Vacía por defecto: sin una URL https válida no se manda ningún enlace (nunca se inventa);
 //  - la lectura del mensaje con el que el cliente vuelve de la ruleta (español e inglés).
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { ajustes } from './config.js'
 
 /** Sin caracteres que se confunden al leerlos o dictarlos: ni 0/O, ni 1/I/L */
@@ -54,6 +56,26 @@ export function validarUrlBase (crudo) {
 
 /** Número del cliente para su código (si no se sabe, los dígitos de su chat: siempre el mismo) */
 export const telefonoRuleta = (chat) => chat?.telefono || String(chat?.id || '').split('@')[0].split(':')[0]
+
+/**
+ * Foto que acompaña el enlace: el enlace solo, en WhatsApp, puede llegar sin vista previa; por eso
+ * sale como mensaje de imagen con el enlace en el texto al pie. Es la imagen oficial para
+ * compartir de la ruleta (og-regalo.png de ruleta-cocina), guardada en el repo: no depende de la red.
+ */
+export const ARCHIVO_IMAGEN_RULETA = fileURLToPath(new URL('./assets/og-regalo.png', import.meta.url))
+let imagenEnMemoria = null
+export function imagenRuleta () {
+  if (imagenEnMemoria) return imagenEnMemoria
+  try { imagenEnMemoria = fs.readFileSync(ARCHIVO_IMAGEN_RULETA) } catch { return null }
+  return imagenEnMemoria
+}
+
+/** Texto al pie de la foto: el enlace completo (WhatsApp lo vuelve clicable), en el idioma del cliente */
+export function textoEnlaceRuleta (enlace, idioma = 'es') {
+  return idioma === 'en'
+    ? `🎁 Spin your wheel and discover your gift: ${enlace}`
+    : `🎁 Gira tu ruleta y descubre tu regalo: ${enlace}`
+}
 
 /** Enlace personal: <base>/?c=CODIGO, o '' si falta la URL o el número */
 export function enlaceRuleta (telefono, base = urlRuleta()) {

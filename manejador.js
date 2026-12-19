@@ -3,7 +3,7 @@
 import { ajustes, config } from './config.js'
 import { crearEscritor } from './escritura.js'
 import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente } from './agente.js'
-import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta } from './ruleta.js'
+import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta, imagenRuleta, textoEnlaceRuleta } from './ruleta.js'
 import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
 import {
@@ -123,6 +123,23 @@ function datosAnuncio (anuncio, primerMensaje = '', workspaceId = '') {
 
 const pausa = (ms) => new Promise(r => setTimeout(r, ms))
 
+const numeroAjuste = (v, def) => (v === '' || v == null || !Number.isFinite(Number(v)) || Number(v) < 0 ? def : Number(v))
+/**
+ * Ritmo de «escribiendo» de los ajustes (por servicio: Impact y APC):
+ *  - segundosPorPalabraEscribiendo (1,5 ≈ 40 palabras por minuto): «escribiendo» de cada burbuja =
+ *    palabras × este valor. 0 = fórmula anterior por caracteres (variables ESCRITURA_*).
+ *  - pausaEntreMensajesSegundos (10): mínimo de «escribiendo» de cada mensaje que sigue a otro del
+ *    mismo turno (saludo → pregunta → enlace…): la fórmula manda si da más.
+ *  - escribiendoMaximoSegundos (90): tope por burbuja.
+ */
+export function ritmoDeAjustes (aj = ajustes) {
+  return {
+    segundosPorPalabra: numeroAjuste(aj.segundosPorPalabraEscribiendo, 1.5),
+    minEntreMensajesMs: numeroAjuste(aj.pausaEntreMensajesSegundos, 10) * 1000,
+    maxPalabrasMs: numeroAjuste(aj.escribiendoMaximoSegundos, 90) * 1000
+  }
+}
+
 /** Ventana para recuperar mensajes que llegaron tarde como historial (append) */
 export const VENTANA_APPEND_MS = 60 * 60_000
 export function appendElegible ({ anuncio = false, estado = '', frase = false, edadMs = 0 } = {}) {
@@ -240,8 +257,16 @@ export function crearManejador (io) {
   const escritor = crearEscritor({
     presencia: (jid, activo) => io.escribiendo(jid, activo),
     enviar: (jid, texto) => io.enviarTexto(jid, texto),
+    // foto con texto al pie; si la foto no sale, el texto (con el enlace) sale igual, solo
+    enviarImagen: async (jid, m) => {
+      if (!io.enviarImagen) return io.enviarTexto(jid, m.caption)
+      try { await io.enviarImagen(jid, m) } catch (e) {
+        console.error('No pude mandar la foto; va solo el texto', idPrivado(jid), e?.message || e)
+        await io.enviarTexto(jid, m.caption)
+      }
+    },
     dormir: io.dormir || pausa,
-    cfg: () => config.escritura
+    cfg: () => ({ ...config.escritura, ...ritmoDeAjustes() })
   })
   const escrituraHumana = () => ajustes.simularEscritura !== false
   const apagarEscribiendo = async (jid) => { try { await io.escribiendo(jid, false) } catch {} }
@@ -275,8 +300,11 @@ export function crearManejador (io) {
 
   /** El enlace personal de la ruleta, tal cual y en su propia burbuja (con «escribiendo» y pausa) */
   async function enviarEnlaceRuleta (jid, enlace, despuesDeOtro) {
-    await escritor.escribirYEnviar(jid, [enlace], { humana: escrituraHumana(), despuesDeOtro })
-    agregarAlHistorial(jid, 'bot', enlace)
+    // foto del regalo + enlace completo al pie (el enlace solo puede llegar sin vista previa)
+    const texto = textoEnlaceRuleta(enlace, detectarIdioma(obtenerChat(jid)?.historial || []))
+    const imagen = imagenRuleta()
+    await escritor.escribirYEnviar(jid, [imagen ? { imagen, caption: texto, mimetype: 'image/png' } : texto], { humana: escrituraHumana(), despuesDeOtro })
+    agregarAlHistorial(jid, 'bot', texto)
     crearOActualizarChat(jid, { ruletaEnviada: Date.now() })
     marcarAvance(jid, 'ruleta', 'Enlace de la ruleta enviado')
   }

@@ -144,6 +144,8 @@ test('R04 (a): la cita de Georgia se avisa al grupo sin nombres de distribuidor 
   const m = crearManejador(salida)
   const JID = '15550503001@s.whatsapp.net'
   await prospectoGeorgia(m, JID)
+  // compuerta de la cita: antes de agendar, ya eligió su regalo (aquí, el premio sorpresa)
+  almacen.crearOActualizarChat(JID, { eleccionRegalo: { opcion: 'sorpresa', t: Date.now() } })
   const libre = calendario.consultarDisponibilidad({ zona: zonas.zonaPorId('apc-georgia'), modalidad: 'presencial', tzCliente: 'America/New_York' })
   const inicio = libre.sugerencias?.[0]?.inicio
   assert.ok(inicio)

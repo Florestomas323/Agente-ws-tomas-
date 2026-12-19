@@ -17,7 +17,9 @@ const crm = await import('../crm.js')
 const ruleta = await import('../ruleta.js')
 const { elegirRuta } = await import('../ruta.js')
 
-const URL_QA = 'https://ruleta-qa.ficticio.app' // solo para pruebas: no es la URL de producción
+const URL_QA = 'https://ruleta-qa.ficticio.app'
+/** Cómo sale el enlace de la ruleta: foto del regalo con el enlace completo al pie */
+const conFoto = (enlace, idioma = 'es') => '[foto] ' + ruleta.textoEnlaceRuleta(enlace, idioma) // solo para pruebas: no es la URL de producción
 const JID = '15550707007@s.whatsapp.net'
 const TEL = '15550707007'
 const textoIA = (t) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: t }] })
@@ -38,6 +40,8 @@ function io () {
     avisos,
     enviados,
     enviarTexto: async (jid, texto) => { enviados.push(texto) },
+    // mensaje de imagen: se registra como «[foto] texto al pie»
+    enviarImagen: async (jid, m) => { assert.ok(Buffer.isBuffer(m.imagen) && m.imagen.length > 1000, 'la foto va como Buffer'); enviados.push('[foto] ' + m.caption) },
     escribiendo: async () => {},
     avisar: async (texto, extras = [], grupos = []) => { avisos.push({ texto, extras, grupos }) },
     esIdDelBot: () => false,
@@ -149,11 +153,11 @@ test('G05: elige la ruleta con URL válida → enlace personal en burbuja aparte
   const salida = io()
   await crearManejador(salida).contestar(JID)
   const enlace = `${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`
-  assert.deepEqual(salida.enviados, ['¡Me encanta! Gira la ruleta y lo que ganes te lo entregamos en la cita en tu casa 😊', enlace], 'texto y enlace en burbujas separadas, enlace exacto')
+  assert.deepEqual(salida.enviados, ['¡Me encanta! Gira la ruleta y lo que ganes te lo entregamos en la cita en tu casa 😊', conFoto(enlace)], 'texto y foto con el enlace exacto, en burbujas separadas')
   const chat = almacen.obtenerChat(JID)
   assert.equal(chat.eleccionRegalo.opcion, 'ruleta')
   assert.ok(chat.ruletaEnviada)
-  assert.equal(chat.historial.at(-1).texto, enlace)
+  assert.equal(chat.historial.at(-1).texto, ruleta.textoEnlaceRuleta(enlace))
   const aviso = salida.avisos.find(a => /eligió su regalo/.test(a.texto))
   assert.ok(aviso, 'aviso al grupo de la zona')
   assert.match(aviso.texto, new RegExp(`Girar la ruleta \\(código ${ruleta.codigoRuleta(TEL)}, enlace enviado\\)`))
@@ -203,7 +207,7 @@ test('G06: elige la ruleta SIN URL configurada → no inventa enlace, sigue con 
   const sis2 = iaFalsa([textoIA('¡Ya está lista tu ruleta 🎡!')])
   await m.contestar(JID)
   assert.match(sis2[0], /su enlace personal YA está listo: sale solo/)
-  assert.deepEqual(salida.enviados, ['¡Ya está lista tu ruleta 🎡!', `${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`])
+  assert.deepEqual(salida.enviados, ['¡Ya está lista tu ruleta 🎡!', conFoto(`${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`)])
 })
 
 test('G13: caso pendiente real (eligió ruleta sin URL, ya avisado) → con la URL de Impact, su siguiente respuesta lleva su enlace', async () => {
@@ -218,11 +222,11 @@ test('G13: caso pendiente real (eligió ruleta sin URL, ya avisado) → con la U
   const salida = io()
   await crearManejador(salida).contestar(JID)
   const enlace = 'https://ruleta-cocina.vercel.app/?c=' + ruleta.codigoRuleta(TEL)
-  assert.deepEqual(salida.enviados, ['¡Ya está lista tu ruleta 🎡! Lo que ganes te lo entregamos en la cita en tu casa.', enlace])
+  assert.deepEqual(salida.enviados, ['¡Ya está lista tu ruleta 🎡! Lo que ganes te lo entregamos en la cita en tu casa.', conFoto(enlace)])
   assert.match(sis[0], /su enlace personal YA está listo/)
   const chat = almacen.obtenerChat(JID)
   assert.ok(chat.ruletaEnviada)
-  assert.equal(chat.historial.at(-1).texto, enlace)
+  assert.equal(chat.historial.at(-1).texto, ruleta.textoEnlaceRuleta(enlace))
   const aviso = salida.avisos.find(a => /ya recibió su enlace de la ruleta/.test(a.texto))
   assert.ok(aviso, 'aviso al grupo de que salió el enlace pendiente')
   assert.match(aviso.texto, /enlace enviado/)
@@ -252,7 +256,7 @@ test('G14: si el pendiente no vuelve a escribir, el enlace sale con su seguimien
   iaFalsa([textoIA('¡Hola! Ya está lista tu ruleta 🎡')])
   const salida = io()
   await crearManejador(salida).revisarSeguimientos()
-  assert.deepEqual(salida.enviados, ['¡Hola! Ya está lista tu ruleta 🎡', `${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`])
+  assert.deepEqual(salida.enviados, ['¡Hola! Ya está lista tu ruleta 🎡', conFoto(`${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`)])
   assert.ok(almacen.obtenerChat(JID).ruletaEnviada)
   // con promoción propia con enlace (Sombrero) no se manda el de la ruleta
   prospecto('ok', { oferta: 'sombrero', estadoUS: 'GA', eleccionRegalo: { opcion: 'ruleta', t: Date.now() } })
@@ -467,4 +471,133 @@ test('G17: regreso sin ciudad pide ciudad y ZIP para la visita; con cita ya agen
   sis = iaFalsa([textoIA('¡Sí! Te lo llevamos en tu cita 😊')])
   await m.contestar(JID5)
   assert.match(sis.at(-1), /Ya tiene cita: celébralo en una frase y recuérdale que su premio se lo llevan en esa cita/)
+})
+
+// ---------- pregunta siempre, foto con el enlace y compuerta de la cita ----------
+
+/** IA falsa que guarda también los mensajes de cada llamada (para leer los resultados de herramientas) */
+function iaConMensajes (respuestas) {
+  const llamadas = []
+  let i = 0
+  usarClienteIA({ messages: { create: async (p) => { llamadas.push({ system: p.system, messages: JSON.parse(JSON.stringify(p.messages)) }); return respuestas[Math.min(i++, respuestas.length - 1)] } } })
+  return llamadas
+}
+const resultadoHerramienta = (llamada) => {
+  const ult = llamada.messages.at(-1)
+  return Array.isArray(ult.content) ? ult.content.filter(b => b.type === 'tool_result').map(b => b.content).join('\n') : ''
+}
+const JID6 = '15550707067@s.whatsapp.net'
+const TEL6 = '15550707067'
+
+test('G18: aunque llegue del anuncio de la ruleta/Santa diciendo «quiero participar en la ruleta», Sofía PREGUNTA primero; el enlace sale solo cuando elige ruleta', async () => {
+  almacen._reiniciarParaPruebas()
+  ajustes.ofertas = []
+  ajustes.ruletaUrl = URL_QA
+  fetchFalso()
+  almacen.crearOActualizarChat(JID6, { estado: 'prospecto', telefono: TEL6, nombre: 'Ana', origen: 'anuncio', anuncio: 'Santa: gira la ruleta' })
+  almacen.fijarWorkspace(JID6, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+  almacen.agregarAlHistorial(JID6, 'cliente', 'Hola, soy Ana. Quiero participar en la ruleta por mi obsequio')
+  // la IA intenta guardar «ruleta» de una: se rechaza y no sale ningún enlace
+  const pregunta = '¡Hola, Ana! 😊 ¿Prefieres girar la ruleta 🎡 o un premio sorpresa que te llevamos a tu casa?'
+  const llamadas = iaConMensajes([uso('guardar_eleccion_regalo', { eleccion: 'ruleta' }), textoIA(pregunta)])
+  const salida = io()
+  const m = crearManejador(salida)
+  await m.contestar(JID6)
+  assert.match(llamadas[0].system, /Hazle esta pregunta SIEMPRE, aunque ya haya mencionado la ruleta, Santa o el sorteo/)
+  assert.match(resultadoHerramienta(llamadas[1]), /Todavía no le hiciste la pregunta/)
+  assert.deepEqual(salida.enviados, [pregunta], 'solo la pregunta, sin enlace ni foto')
+  assert.equal(almacen.obtenerChat(JID6).eleccionRegalo, undefined)
+  // contesta «la ruleta» → ahora sí: su enlace con la foto
+  almacen.agregarAlHistorial(JID6, 'cliente', 'La ruleta')
+  iaConMensajes([uso('guardar_eleccion_regalo', { eleccion: 'ruleta' }), textoIA('¡Listo! Gírala y me cuentas qué te tocó 🎁')])
+  await m.contestar(JID6)
+  assert.equal(almacen.obtenerChat(JID6).eleccionRegalo.opcion, 'ruleta')
+  assert.equal(salida.enviados.at(-1), conFoto(`${URL_QA}/?c=${ruleta.codigoRuleta(TEL6)}`))
+  // y si elige sorpresa en otro chat, no sale ningún enlace
+  assert.equal(ruleta.textoEleccion('sorpresa'), 'Premio sorpresa a domicilio')
+})
+
+test('G19: el enlace va en un mensaje de IMAGEN (og-regalo.png) con el enlace completo y clicable al pie; si la foto falla, sale el texto igual', async () => {
+  const archivo = fs.readFileSync('assets/og-regalo.png')
+  assert.ok(archivo.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'es un PNG')
+  assert.ok(ruleta.imagenRuleta().equals(archivo), 'la foto que se manda es la del repo')
+  const enlace = 'https://ruleta-cocina.vercel.app/?c=' + ruleta.codigoRuleta(TEL6)
+  for (const [idioma, cliente] of [['es', 'La ruleta'], ['en', 'The wheel please']]) {
+    prospecto(cliente)
+    ajustes.ruletaUrl = 'https://ruleta-cocina.vercel.app'
+    almacen.crearOActualizarChat(JID, { telefono: TEL6 })
+    if (idioma === 'en') { almacen.agregarAlHistorial(JID, 'bot', 'Would you rather spin the wheel or get a surprise gift?'); almacen.agregarAlHistorial(JID, 'cliente', 'The wheel please, thank you so much') }
+    iaFalsa([uso('guardar_eleccion_regalo', { eleccion: 'ruleta' }), textoIA(idioma === 'en' ? 'Great! Spin it and tell me what you got 🎁' : '¡Listo! Gírala y me cuentas 🎁')])
+    const fotos = []
+    const salida = io()
+    salida.enviarImagen = async (jid, m) => { fotos.push(m) }
+    await crearManejador(salida).contestar(JID)
+    assert.equal(fotos.length, 1, 'un mensaje de imagen')
+    assert.ok(fotos[0].imagen.equals(archivo))
+    assert.equal(fotos[0].mimetype, 'image/png')
+    assert.equal(fotos[0].caption, ruleta.textoEnlaceRuleta(enlace, idioma))
+    // el enlace va completo, separado por espacios y sin puntuación pegada: WhatsApp lo vuelve clicable
+    assert.match(fotos[0].caption, new RegExp(`(^|\\s)${enlace.replace(/[.?]/g, '\\$&')}$`))
+    if (idioma === 'en') assert.match(fotos[0].caption, /Spin your wheel/)
+  }
+  // la foto falla → el texto con el enlace sale igual (nunca se pierde el enlace)
+  prospecto('La ruleta')
+  ajustes.ruletaUrl = URL_QA
+  iaFalsa([uso('guardar_eleccion_regalo', { eleccion: 'ruleta' }), textoIA('¡Listo!')])
+  const salida = io()
+  salida.enviarImagen = async () => { throw new Error('media caída') }
+  await crearManejador(salida).contestar(JID)
+  assert.deepEqual(salida.enviados, ['¡Listo!', ruleta.textoEnlaceRuleta(`${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`)])
+  assert.ok(almacen.obtenerChat(JID).ruletaEnviada)
+})
+
+test('G20: compuerta — antes de girar la ruleta o elegir sorpresa no hay cita; después del premio o de la sorpresa, sí', async () => {
+  const agente = await import('../agente.js')
+  // (a) sin elegir: ni ciudad ni cita
+  prospecto('Me llamo Ana')
+  almacen.crearOActualizarChat(JID, { ciudad: '', zona: '' })
+  ajustes.ruletaUrl = URL_QA
+  let llamadas = iaConMensajes([uso('consultar_disponibilidad', { modalidad: 'presencial' }), textoIA('¿Prefieres girar la ruleta 🎡 o un premio sorpresa?')])
+  await crearManejador(io()).contestar(JID)
+  assert.equal(agente.compuertaCita(almacen.obtenerChat(JID)), 'sin_eleccion')
+  assert.match(resultadoHerramienta(llamadas[1]), /Todavía no eligió su regalo/)
+  assert.doesNotMatch(llamadas[0].system, /pregúntale su ciudad y código postal/)
+  assert.match(llamadas[0].system, /COMPUERTA: hasta que elija, NO pidas ciudad ni código postal y NO ofrezcas cita/)
+
+  // (b) eligió ruleta y ya tiene su enlace: ni aceptar demo, ni horarios, ni agendar (aunque pida agendar)
+  prospecto('Quiero agendar ya la visita')
+  ajustes.ruletaUrl = URL_QA
+  almacen.crearOActualizarChat(JID, { eleccionRegalo: { opcion: 'ruleta', t: Date.now() }, ruletaEnviada: Date.now() })
+  assert.equal(agente.compuertaCita(almacen.obtenerChat(JID)), 'esperando_ruleta')
+  llamadas = iaConMensajes([
+    uso('acepto_demostracion', {}),
+    uso('consultar_disponibilidad', { modalidad: 'presencial' }),
+    uso('agendar_cita', { modalidad: 'presencial', nombre: 'Ana', inicio: new Date(Date.now() + 86400_000).toISOString(), direccion: '1 Main St, Dallas, TX 75201', ciudad: 'Dallas' }),
+    textoIA('¡Claro! Cuando gires tu ruleta, me cuentas qué te tocó 🎁')
+  ])
+  const salida = io()
+  await crearManejador(salida).contestar(JID)
+  for (let i = 1; i <= 3; i++) assert.match(resultadoHerramienta(llamadas[i]), /Todavía no gira su ruleta: NO ofrezcas cita/, 'herramienta ' + i)
+  assert.equal(almacen.obtenerChat(JID).aceptoDemo, undefined)
+  assert.equal(almacen.listarCitas().filter(c => c.chatId === JID).length, 0, 'no se agendó nada')
+  assert.match(llamadas[0].system, /NO preguntes «¿te aparto una cita\?»/)
+  assert.match(llamadas[0].system, /recuérdale con suavidad que gire su ruleta/)
+
+  // (c) volvió con su premio: la compuerta se abre y va directo a la cita
+  almacen.crearOActualizarChat(JID, { regalo: { nombre: 'Cuchillo', codigo: ruleta.codigoRuleta(TEL), origen: 'ruleta', pideCita: true, t: Date.now() } })
+  almacen.agregarAlHistorial(JID, 'cliente', 'Gané el cuchillo')
+  assert.equal(agente.compuertaCita(almacen.obtenerChat(JID)), '')
+  llamadas = iaConMensajes([uso('consultar_disponibilidad', { modalidad: 'presencial' }), textoIA('¡Felicidades! ¿Jueves o sábado?')])
+  await crearManejador(io()).contestar(JID)
+  assert.doesNotMatch(resultadoHerramienta(llamadas[1]), /Todavía no/)
+  assert.match(llamadas[0].system, /pasa directo a la cita/)
+  assert.doesNotMatch(llamadas[0].system, /NO ofrezcas cita/)
+
+  // (d) eligió el premio sorpresa: también se puede proponer la cita
+  prospecto('La sorpresa')
+  llamadas = iaConMensajes([uso('guardar_eleccion_regalo', { eleccion: 'sorpresa' }), uso('consultar_disponibilidad', { modalidad: 'presencial' }), textoIA('¡Listo! ¿Jueves o sábado?')])
+  await crearManejador(io()).contestar(JID)
+  assert.equal(agente.compuertaCita(almacen.obtenerChat(JID)), '')
+  assert.match(resultadoHerramienta(llamadas[1]), /sigue con la cita/)
+  assert.doesNotMatch(resultadoHerramienta(llamadas[2]), /Todavía no/)
 })

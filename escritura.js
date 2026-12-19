@@ -27,11 +27,22 @@ export function configEscritura (env = process.env) {
   }
 }
 
+/** Palabras de un mensaje como las teclearía una persona (un enlace cuenta como una; un emoji solo, no) */
+export function contarPalabras (texto) {
+  return String(texto || '').split(/\s+/).filter(p => /[\p{L}\p{N}]/u.test(p)).length
+}
+
 /**
- * Cuánto «tarda en escribir» un texto: base + ms por carácter, con variación aleatoria leve
- * (±variacion) y siempre dentro de [minMs, maxMs].
+ * Cuánto «tarda en escribir» un texto.
+ * - Con cfg.segundosPorPalabra > 0 (lo normal en Impact y APC): palabras × segundos por palabra
+ *   (≈ 40 palabras por minuto = 1,5 s por palabra), exacto, dentro de [minMs, maxPalabrasMs].
+ * - Si no: la fórmula anterior, base + ms por carácter, ±variacion, dentro de [minMs, maxMs].
  */
 export function calcularPausa (texto, cfg, azar = Math.random) {
+  if (cfg.segundosPorPalabra > 0) {
+    const ms = contarPalabras(texto) * cfg.segundosPorPalabra * 1000
+    return Math.round(Math.min(cfg.maxPalabrasMs || 90_000, Math.max(cfg.minMs, ms)))
+  }
   const largo = String(texto || '').length
   const bruto = cfg.baseMs + largo * cfg.msPorCaracter
   const factor = 1 - cfg.variacion + azar() * 2 * cfg.variacion
@@ -47,12 +58,13 @@ export function calcularMicroPausa (cfg, azar = Math.random) {
  * @param {object} deps
  * @param {(jid:string, activo:boolean)=>Promise<void>} deps.presencia  composing / paused
  * @param {(jid:string, texto:string)=>Promise<void>} deps.enviar
+ * @param {(jid:string, m:{imagen:any, caption:string})=>Promise<void>} [deps.enviarImagen]  mensaje con foto (y el texto al pie)
  * @param {(ms:number)=>Promise<void>} deps.dormir
  * @param {()=>object} deps.cfg  configuración vigente (se lee en cada envío)
  * @param {()=>number} [deps.azar]
  * @param {()=>number} [deps.ahora]
  */
-export function crearEscritor ({ presencia, enviar, dormir, cfg, azar = Math.random, ahora = Date.now }) {
+export function crearEscritor ({ presencia, enviar, enviarImagen, dormir, cfg, azar = Math.random, ahora = Date.now }) {
   /** La presencia nunca bloquea ni pierde un mensaje: errores y cuelgues se ignoran */
   async function presenciaSegura (jid, activo, timeoutMs) {
     let t
@@ -77,8 +89,10 @@ export function crearEscritor ({ presencia, enviar, dormir, cfg, azar = Math.ran
 
   /**
    * Envía los textos en orden, cada uno con «escribiendo» + pausa; entre uno y otro, micro-pausa.
+   * Un mensaje que sigue a otro del mismo turno (i > 0, o despuesDeOtro) escribe al menos
+   * cfg.minEntreMensajesMs (10 s en Impact y APC): nunca salen dos burbujas pegadas.
    * @param {string} jid
-   * @param {string[]} textos
+   * @param {Array<string|{imagen:any, caption:string}>} textos  texto, o foto con su texto al pie
    * @param {object} [op]
    * @param {(i:number)=>boolean} [op.seguir]  se revisa antes de empezar y justo antes de enviar cada texto
    *   después del primero: false = no mandar el resto
@@ -93,7 +107,9 @@ export function crearEscritor ({ presencia, enviar, dormir, cfg, azar = Math.ran
     const humana = c.activa && op.humana !== false
     let enviados = 0
     for (let i = 0; i < textos.length; i++) {
-      const texto = textos[i]
+      const item = textos[i]
+      const conFoto = Boolean(item && typeof item === 'object' && item.imagen)
+      const texto = conFoto ? String(item.caption || '') : item
       if (i > 0 && op.seguir && !op.seguir(i)) break
       if (humana && (i > 0 || op.despuesDeOtro)) {
         await presenciaSegura(jid, false, c.presenciaTimeoutMs)
@@ -102,12 +118,15 @@ export function crearEscritor ({ presencia, enviar, dormir, cfg, azar = Math.ran
       await presenciaSegura(jid, true, c.presenciaTimeoutMs)
       if (humana) {
         let ms = calcularPausa(texto, c, azar)
-        if (i === 0 && !op.despuesDeOtro && op.yaEscribiendoDesde) ms = Math.max(c.minMs, ms - Math.max(0, ahora() - op.yaEscribiendoDesde))
+        const seguido = i > 0 || op.despuesDeOtro
+        if (seguido) ms = Math.max(ms, c.minEntreMensajesMs || 0)
+        else if (op.yaEscribiendoDesde) ms = Math.max(c.minMs, ms - Math.max(0, ahora() - op.yaEscribiendoDesde))
         await escribirDurante(jid, ms, c)
       }
       // el cliente pudo escribir (o Tomás tomar el chat) mientras «escribía»: se vuelve a revisar
       if (i > 0 && op.seguir && !op.seguir(i)) break
-      await enviar(jid, texto)
+      if (conFoto && enviarImagen) await enviarImagen(jid, item)
+      else await enviar(jid, texto)
       enviados++
       op.alEnviar?.(texto, i)
     }

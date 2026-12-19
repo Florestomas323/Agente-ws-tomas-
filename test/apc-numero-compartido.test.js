@@ -120,6 +120,8 @@ test('A06 P0: prueba simulada — anuncio Georgia → cita presencial en APC, av
   assert.equal(chat.workspaceFuente, 'anuncio_id')
   assert.equal(chat.zona, 'apc-georgia')
 
+  // compuerta de la cita: antes de agendar, ya eligió su regalo (aquí, el premio sorpresa)
+  almacen.crearOActualizarChat(JID, { eleccionRegalo: { opcion: 'sorpresa', t: Date.now() } })
   const libre = calendario.consultarDisponibilidad({ zona: zonas.zonaPorId('apc-georgia'), modalidad: 'presencial', tzCliente: 'America/New_York' })
   const inicio = libre.sugerencias?.[0]?.inicio
   assert.ok(inicio, JSON.stringify(libre).slice(0, 300))

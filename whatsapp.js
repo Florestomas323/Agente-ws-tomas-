@@ -82,6 +82,8 @@ async function enviar (jid, contenido) {
 
 const manejador = crearManejador({
   enviarTexto: (jid, texto) => enviar(jid, { text: texto }),
+  // mensaje de imagen (Baileys: image = Buffer) con el texto al pie; WhatsApp vuelve clicable el enlace del pie
+  enviarImagen: (jid, { imagen, caption, mimetype }) => enviar(jid, { image: imagen, caption, mimetype: mimetype || 'image/png' }),
   escribiendo: async (jid, activo) => {
     try { await sock?.sendPresenceUpdate(activo ? 'composing' : 'paused', jid) } catch {}
   },
