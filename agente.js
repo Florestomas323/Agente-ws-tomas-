@@ -159,6 +159,15 @@ export function mecanicaPropia (chat) {
   return Boolean(o?.enlace && !chat.ofertaNoAplica && ofertaValeEn(o, chat.estadoUS))
 }
 
+/**
+ * Enlace de la ruleta que el cliente eligió y todavía no recibió (p. ej. eligió cuando aún no
+ * había URL). '' si no hay nada pendiente. Sale solo en la siguiente respuesta de Sofía.
+ */
+export function enlaceRuletaPendiente (chat) {
+  if (!chat || chat.eleccionRegalo?.opcion !== 'ruleta' || chat.ruletaEnviada || mecanicaPropia(chat)) return ''
+  return enlaceRuleta(telefonoRuleta(chat))
+}
+
 /** Contexto para Sofía sobre el regalo de bienvenida (ruleta o premio sorpresa) */
 function contextoEleccionRegalo (chat, citas) {
   const e = chat.eleccionRegalo
@@ -170,7 +179,7 @@ function contextoEleccionRegalo (chat, citas) {
   if (e.opcion === 'sorpresa') return 'Eligió el premio sorpresa a domicilio: se lo lleva el ' + FRASE_DISTRIBUIDOR + ' en la cita en su casa, compre o no. No le vuelvas a preguntar por el regalo.'
   if (e.opcion === 'sin_elegir') return 'No eligió entre la ruleta y el premio sorpresa: no le vuelvas a preguntar; sigue con la cita.'
   if (chat.ruletaEnviada) return 'Eligió girar la ruleta y ya le enviaste su enlace personal; no lo repitas salvo que te lo pida. Lo que gane se le entrega en la cita en su casa, compre o no.'
-  if (urlRuleta()) return 'Eligió girar la ruleta y su enlace ya está listo: usa guardar_eleccion_regalo con "ruleta" para mandárselo y sigue con la cita.'
+  if (urlRuleta()) return 'Eligió girar la ruleta y su enlace personal YA está listo: sale solo, en un mensaje aparte justo después del tuyo (no lo escribas tú ni inventes ningún enlace). En tu mensaje dile en una frase que ya está lista su ruleta 🎡 y que lo que gane se lo entregamos en la cita en su casa, y sigue con la cita.'
   return 'Eligió girar la ruleta, pero su enlace todavía no está listo: ya le dijiste que se lo envías en cuanto esté. No inventes ningún enlace; sigue con la cita.'
 }
 

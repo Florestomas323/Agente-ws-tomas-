@@ -91,11 +91,15 @@ test('G02: la URL base sale de UN lugar (RULETA_URL o ajustes.ruletaUrl) y vací
   assert.equal(ruleta.urlRuleta({ RULETA_URL: 'https://otra-qa.ficticio.app/juego/' }, { ruletaUrl: URL_QA }), 'https://otra-qa.ficticio.app/juego', 'la variable manda')
   assert.equal(ruleta.enlaceRuleta(TEL, URL_QA), `${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`)
   assert.equal(ruleta.enlaceRuleta(TEL, ''), '', 'sin URL no hay enlace')
-  // ninguna configuración del repo trae un dominio inventado
-  for (const f of ['ajustes.json', 'ajustes.qa.json', 'ajustes.apc.json']) {
+  // Impact (ajustes.qa.json, servicio royal-cita-ia-qa) y APC (ajustes.apc.json) usan la ruleta
+  // desplegada; ningún otro dominio en el repo
+  for (const f of ['ajustes.qa.json', 'ajustes.apc.json']) {
     const a = JSON.parse(fs.readFileSync(f, 'utf8'))
-    assert.ok(!a.ruletaUrl, `${f}: ruletaUrl debe seguir vacía`)
+    assert.equal(a.ruletaUrl, 'https://ruleta-cocina.vercel.app', f)
+    assert.equal(ruleta.urlRuleta({}, a), 'https://ruleta-cocina.vercel.app', f + ': la URL pasa la validación')
+    assert.equal(ruleta.enlaceRuleta(TEL, ruleta.urlRuleta({}, a)), 'https://ruleta-cocina.vercel.app/?c=' + ruleta.codigoRuleta(TEL))
   }
+  assert.ok(!JSON.parse(fs.readFileSync('ajustes.json', 'utf8')).ruletaUrl, 'ajustes.json (servicio de main) no se toca')
 })
 
 test('G03: lee el mensaje de regreso de la ruleta en español e inglés (y no confunde otros textos)', () => {
@@ -192,12 +196,73 @@ test('G06: elige la ruleta SIN URL configurada → no inventa enlace, sigue con 
   assert.equal(salida.avisos.filter(a => /no hay URL de la ruleta configurada/.test(a.texto)).length, 1)
   assert.match(sistemas[0], /todavía no está listo/)
 
-  // ya hay URL: el contexto le pide mandarlo
+  // ya hay URL: en su siguiente respuesta le llega el enlace, aunque la IA no use la herramienta
   ajustes.ruletaUrl = URL_QA
   almacen.agregarAlHistorial(JID, 'cliente', 'ok gracias, vivo en Dallas 75201')
-  const sis2 = iaFalsa([textoIA('¡Gracias!')])
+  salida.enviados.length = 0
+  const sis2 = iaFalsa([textoIA('¡Ya está lista tu ruleta 🎡!')])
   await m.contestar(JID)
-  assert.match(sis2[0], /su enlace ya está listo: usa guardar_eleccion_regalo/)
+  assert.match(sis2[0], /su enlace personal YA está listo: sale solo/)
+  assert.deepEqual(salida.enviados, ['¡Ya está lista tu ruleta 🎡!', `${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`])
+})
+
+test('G13: caso pendiente real (eligió ruleta sin URL, ya avisado) → con la URL de Impact, su siguiente respuesta lleva su enlace', async () => {
+  // estado como el de un prospecto de Impact que eligió la ruleta antes de que hubiera URL
+  prospecto('ok')
+  const impact = JSON.parse(fs.readFileSync('ajustes.qa.json', 'utf8'))
+  ajustes.ruletaUrl = impact.ruletaUrl
+  almacen.crearOActualizarChat(JID, { eleccionRegalo: { opcion: 'ruleta', t: Date.now() - 3600_000 }, avisoRuletaSinUrl: Date.now() - 3600_000, aceptoDemo: true })
+  const llamadas = fetchFalso()
+  // "ok" va a Haiku (ruta simple): el enlace sale igual, sin depender de una herramienta
+  const sis = iaFalsa([textoIA('¡Ya está lista tu ruleta 🎡! Lo que ganes te lo entregamos en la cita en tu casa.')])
+  const salida = io()
+  await crearManejador(salida).contestar(JID)
+  const enlace = 'https://ruleta-cocina.vercel.app/?c=' + ruleta.codigoRuleta(TEL)
+  assert.deepEqual(salida.enviados, ['¡Ya está lista tu ruleta 🎡! Lo que ganes te lo entregamos en la cita en tu casa.', enlace])
+  assert.match(sis[0], /su enlace personal YA está listo/)
+  const chat = almacen.obtenerChat(JID)
+  assert.ok(chat.ruletaEnviada)
+  assert.equal(chat.historial.at(-1).texto, enlace)
+  const aviso = salida.avisos.find(a => /ya recibió su enlace de la ruleta/.test(a.texto))
+  assert.ok(aviso, 'aviso al grupo de que salió el enlace pendiente')
+  assert.match(aviso.texto, /enlace enviado/)
+  assert.ok(!salida.avisos.some(a => /no hay URL de la ruleta configurada/.test(a.texto)), 'sin aviso de URL faltante')
+  await vaciarCrm()
+  assert.ok(llamadas.some(l => l.body?.answers?.codigo_ruleta === ruleta.codigoRuleta(TEL)))
+  // la siguiente respuesta ya no lo repite
+  almacen.agregarAlHistorial(JID, 'cliente', 'gracias')
+  const sis2 = iaFalsa([textoIA('¡Con gusto!')])
+  const otra = io()
+  await crearManejador(otra).contestar(JID)
+  assert.deepEqual(otra.enviados, ['¡Con gusto!'])
+  assert.match(sis2[0], /ya le enviaste su enlace personal/)
+})
+
+test('G14: si el pendiente no vuelve a escribir, el enlace sale con su seguimiento (y nunca con mecánica propia)', async () => {
+  almacen._reiniciarParaPruebas()
+  ajustes.ofertas = []
+  ajustes.ruletaUrl = URL_QA
+  ajustes.seguimiento = { horas: [24, 72], desde: '00:00', hasta: '23:59' }
+  const hace25h = Date.now() - 25 * 3600_000
+  almacen.crearOActualizarChat(JID, { estado: 'prospecto', zona: 'qa-alpha-tx', ciudad: 'Dallas', estadoUS: 'TX', telefono: TEL, eleccionRegalo: { opcion: 'ruleta', t: hace25h } })
+  almacen.fijarWorkspace(JID, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+  almacen.agregarAlHistorial(JID, 'cliente', 'La ruleta', hace25h)
+  almacen.agregarAlHistorial(JID, 'bot', 'Te lo envío en cuanto esté listo 😊 ¿En qué ciudad vives?', hace25h + 1000)
+  fetchFalso()
+  iaFalsa([textoIA('¡Hola! Ya está lista tu ruleta 🎡')])
+  const salida = io()
+  await crearManejador(salida).revisarSeguimientos()
+  assert.deepEqual(salida.enviados, ['¡Hola! Ya está lista tu ruleta 🎡', `${URL_QA}/?c=${ruleta.codigoRuleta(TEL)}`])
+  assert.ok(almacen.obtenerChat(JID).ruletaEnviada)
+  // con promoción propia con enlace (Sombrero) no se manda el de la ruleta
+  prospecto('ok', { oferta: 'sombrero', estadoUS: 'GA', eleccionRegalo: { opcion: 'ruleta', t: Date.now() } })
+  ajustes.ofertas = [{ id: 'sombrero', nombre: 'El Sombrero Encantado', enlace: 'https://sombrero-qa.ficticio.app/juego', estados: ['GA', 'LA'] }]
+  ajustes.ruletaUrl = URL_QA
+  iaFalsa([textoIA('¡Perfecto!')])
+  const s2 = io()
+  await crearManejador(s2).contestar(JID)
+  assert.deepEqual(s2.enviados, ['¡Perfecto!'])
+  ajustes.ofertas = []
 })
 
 test('G07: elige el premio sorpresa → queda anotado, aviso al grupo, nada de enlaces; y CRM lo recibe', async () => {

@@ -2,7 +2,7 @@
 // No depende de Baileys directamente: recibe funciones para enviar (así se puede probar sin WhatsApp).
 import { ajustes, config } from './config.js'
 import { crearEscritor } from './escritura.js'
-import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance } from './agente.js'
+import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente } from './agente.js'
 import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta } from './ruleta.js'
 import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
@@ -273,6 +273,24 @@ export function crearManejador (io) {
     return enviadas
   }
 
+  /** El enlace personal de la ruleta, tal cual y en su propia burbuja (con «escribiendo» y pausa) */
+  async function enviarEnlaceRuleta (jid, enlace, despuesDeOtro) {
+    await escritor.escribirYEnviar(jid, [enlace], { humana: escrituraHumana(), despuesDeOtro })
+    agregarAlHistorial(jid, 'bot', enlace)
+    crearOActualizarChat(jid, { ruletaEnviada: Date.now() })
+    marcarAvance(jid, 'ruleta', 'Enlace de la ruleta enviado')
+  }
+
+  /** Aviso al grupo y CRM cuando sale un enlace de la ruleta que estaba pendiente */
+  async function avisarRuletaPendienteEnviada (jid) {
+    const ch = obtenerChat(jid)
+    if (!ch?.ruletaEnviada) return
+    console.log(`[REGALO] ${idPrivado(jid)} enlace pendiente de ruleta enviado`)
+    await avisarZona(ch, `🎡 *${ch.nombreReal || ch.nombre || 'Prospecto'}* ya recibió su enlace de la ruleta (lo tenía pendiente)${etiquetaRegalo(ch)}\n📱 ${numeroBonito(tel(ch, jid))}`).catch(() => {})
+    sincronizarProspecto(jid)
+    crmAhora()
+  }
+
   /** Resumen para Tomás cuando toma un chat (desde el teléfono o desde la app) */
   async function avisarResumen (jid, como) {
     const chat = obtenerChat(jid)
@@ -318,6 +336,11 @@ export function crearManejador (io) {
       try { await io.escribiendo(jid, true) } catch {}
       const escribiendoDesde = Date.now()
       const r = await responder(jid)
+      // eligió la ruleta y su enlace quedó pendiente (no había URL): ahora sale con esta respuesta
+      if (!r.ruleta) {
+        const pendiente = enlaceRuletaPendiente(obtenerChat(jid))
+        if (pendiente) { r.ruleta = pendiente; r.ruletaPendiente = true }
+      }
 
       // si Tomás intervino mientras la IA pensaba, no se envía nada… pero lo que ya hicieron las
       // herramientas (cita, cancelación, etc.) igual se avisa y se pasa al CRM
@@ -343,11 +366,7 @@ export function crearManejador (io) {
           r.experiencia = null // no salió: Sofía podrá mandarlo después
         }
         if (enviar && r.ruleta && (!salieron || seguir())) {
-          // el enlace personal de la ruleta, tal cual y en su propia burbuja
-          await escritor.escribirYEnviar(jid, [r.ruleta], { humana: escrituraHumana(), despuesDeOtro: salieron > 0 })
-          agregarAlHistorial(jid, 'bot', r.ruleta)
-          crearOActualizarChat(jid, { ruletaEnviada: Date.now() })
-          marcarAvance(jid, 'ruleta', 'Enlace de la ruleta enviado')
+          await enviarEnlaceRuleta(jid, r.ruleta, salieron > 0)
         } else if (r.ruleta) {
           r.ruleta = null // no salió: en la próxima respuesta Sofía puede mandarlo
         }
@@ -392,6 +411,7 @@ export function crearManejador (io) {
       crm = true
     }
     if (r.aceptoDemo || r.experiencia) { sincronizarEstado(jid, 'progress'); crm = true }
+    if (r.ruletaPendiente && !r.eleccionRegalo) await avisarRuletaPendienteEnviada(jid)
     if (r.eleccionRegalo) {
       const ch = obtenerChat(jid)
       console.log(`[REGALO] ${idPrivado(jid)} eleccion=${r.eleccionRegalo.opcion}${r.eleccionRegalo.opcion === 'ruleta' ? ' enlace=' + (ch.ruletaEnviada ? 'enviado' : 'pendiente') : ''}`)
@@ -769,6 +789,13 @@ export function crearManejador (io) {
         await apagarEscribiendo(chat.id)
         if (!salieron.length) continue
         crearOActualizarChat(chat.id, { seguimiento: { n: hechos + 1, t: Date.now() } })
+        // si su enlace de la ruleta seguía pendiente, sale con el seguimiento
+        const pendiente = enlaceRuletaPendiente(obtenerChat(chat.id))
+        if (pendiente && sigue()) {
+          await enviarEnlaceRuleta(chat.id, pendiente, true)
+          await apagarEscribiendo(chat.id)
+          await avisarRuletaPendienteEnviada(chat.id)
+        }
         console.log(`Seguimiento ${hechos + 1} enviado a ${idPrivado(chat.id)}`)
       } catch (e) {
         console.error('No pude enviar el seguimiento', idPrivado(chat.id), e.message)

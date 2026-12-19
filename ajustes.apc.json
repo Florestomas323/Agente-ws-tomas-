@@ -131,8 +131,8 @@
   "maxRespuestasPorChatAlDia": 40,
   "edadMaximaMensajeHoras": 24,
   "transcribirAudios": true,
-  "_ruletaUrl": "URL base de la ruleta de regalos (https). Vacía = Sofía no manda enlace: anota la elección, le dice al cliente que se lo envía en cuanto esté listo y te avisa. La variable RULETA_URL de Railway manda sobre este valor.",
-  "ruletaUrl": "",
+  "_ruletaUrl": "URL base de la ruleta de regalos (https; repo Florestomas323/ruleta-cocina). Cada cliente recibe <ruletaUrl>/?c=CODIGO. Vacía = Sofía no manda enlace: anota la elección, le dice al cliente que se lo envía en cuanto esté listo y te avisa. La variable RULETA_URL de Railway manda sobre este valor.",
+  "ruletaUrl": "https://ruleta-cocina.vercel.app",
   "ofertas": [
     {
       "id": "sombrero",
