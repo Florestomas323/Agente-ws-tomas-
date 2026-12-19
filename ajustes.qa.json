@@ -108,15 +108,84 @@
       "id": "qa-beta-ga",
       "nombre": "QA Beta (Georgia)",
       "workspace": "qa-beta",
-      "estados": [
-        "GA"
-      ],
+      "estados": [],
       "ciudades": [],
       "palabrasAnuncio": [
         "QABETA"
       ],
       "avisarA": [],
       "avisarGrupo": ""
+    },
+    {
+      "id": "apc-georgia",
+      "nombre": "Georgia",
+      "workspace": "apc",
+      "estados": [
+        "GA"
+      ],
+      "ciudades": [
+        "atlanta",
+        "norcross",
+        "marietta",
+        "smyrna",
+        "duluth",
+        "lawrenceville",
+        "sandy springs",
+        "roswell",
+        "alpharetta",
+        "kennesaw",
+        "decatur",
+        "forest park",
+        "college park",
+        "east point",
+        "saint george",
+        "gainesville",
+        "buford",
+        "cumming",
+        "woodstock",
+        "canton",
+        "acworth",
+        "dallas",
+        "hiram",
+        "powder springs",
+        "mableton",
+        "austell",
+        "lithia springs",
+        "douglasville",
+        "carrollton",
+        "newnan",
+        "peachtree city",
+        "fayetteville",
+        "jonesboro",
+        "mcdonough",
+        "stockbridge",
+        "conyers",
+        "covington",
+        "snellville",
+        "loganville",
+        "winder",
+        "athens",
+        "augusta",
+        "savannah",
+        "macon",
+        "columbus",
+        "valdosta",
+        "albany",
+        "rome",
+        "dalton",
+        "cartersville"
+      ],
+      "palabrasAnuncio": [
+        "Georgia",
+        "Norcross",
+        "Lawrenceville"
+      ],
+      "zonaHoraria": "America/New_York",
+      "atiende": "Carlos Aguirre",
+      "avisarA": [],
+      "avisarGrupo": "apc Millenium group",
+      "invitados": [],
+      "equipo": "Carlos Aguirre"
     }
   ],
   "_zonas": "Una zona por estado. palabrasAnuncio: palabra que va en el título del anuncio (o en el mensaje prellenado). atiende: quién va a las citas presenciales. avisarA: WhatsApp extra para avisos (con 1 adelante). avisarGrupo: nombre exacto del grupo de WhatsApp que recibe los avisos de la zona (tu número debe estar dentro); las citas por Meet solo te llegan a ti. equipo: con qué nombre se presenta Sofía (\"del equipo de Carlos Aguirre\"). invitados: correos extra que reciben en el calendario las citas de esta zona (Carlos en Georgia). crmClaveVariable: variable de Railway con la clave de integración del workspace de Royal Sales IA.",
@@ -163,21 +232,34 @@
   "_transcribirAudios": "Con la variable OPENAI_API_KEY en Railway, Sofía entiende las notas de voz (las transcribe). Sin la clave, te pasa el chat cuando no puede seguir sin escucharlas.",
   "ofertas": [],
   "_ofertas": "Promociones por anuncio. palabras: si el anuncio o el primer mensaje las trae, se usa la oferta. zonasPorDefecto: también se usa con cualquier anuncio de esa zona. estados: dónde vale (si el cliente vive en otro estado, no se le envía y te aviso). mensajeEnlace: se envía tal cual después de agendar ({enlace} se reemplaza). instrucciones: lo que Sofía debe saber de la oferta.",
-  "_qa": "Configuración SOLO para QA: dos workspaces ficticios (Royal QA Alpha y Royal QA Beta). Ninguna clave ni dato de empresas reales. Railway: AJUSTES_ARCHIVO=ajustes.qa.json",
+  "_qa": "Servicio royal-cita-ia-qa (APP_ENV=qa, ruteo estricto). Workspaces: Impact Enterprises (qa-alpha, por defecto), Royal QA Beta (qa-beta) y APC Millenium (apc, solo anuncios de Georgia). Un chat se queda para siempre en el workspace que le dio su anuncio; sin anuncio de APC, va a Impact.",
   "workspaces": [
     {
       "id": "qa-alpha",
       "nombre": "Impact Enterprises",
-      "royalWorkspaceId": "DwnqrWtEgeG3QRpYytAT",
-      "crmClaveVariable": "CRM_CLAVE_QA_ALPHA"
+      "royalWorkspaceId": "IS206ZW8IcWZhKAy7vNS",
+      "crmClaveVariable": "CRM_CLAVE_QA_IMPACT",
+      "servicioClaveVariable": "CRM_CLAVE_QA_ALPHA"
     },
     {
       "id": "qa-beta",
       "nombre": "Royal QA Beta",
       "royalWorkspaceId": "SlJNf9oInEJk7xBA91bF",
       "crmClaveVariable": "CRM_CLAVE_QA_BETA"
+    },
+    {
+      "id": "apc",
+      "nombre": "APC Millenium",
+      "royalWorkspaceId": "mWKH62sWQHEwjLMvPZ8q",
+      "crmClaveVariable": "CRM_CLAVE_QA_APC"
     }
   ],
+  "_workspaces": "Mismo número de WhatsApp (el del dueño) para Impact Enterprises (qa-alpha) y APC Millenium (apc), autorizado por el dueño el 2026-12-19. Cada uno con su propia clave de integración, como referencia en Railway a la variable del servicio que ya la tiene: CRM_CLAVE_QA_IMPACT → CRM_CLAVE_IMPACT de Agente-ws-tomas-, CRM_CLAVE_QA_APC → CRM_CLAVE_APC de royal-cita-ia-apc (los nombres llevan QA porque APP_ENV=qa solo acepta variables con QA). qa-alpha apunta al workspace real Impact Enterprises (IS206…), no al antiguo «Royal QA Alpha» (Dwnqr…, cerrado); conserva el id interno qa-alpha para no mover los chats existentes. servicioClaveVariable de qa-alpha sigue siendo CRM_CLAVE_QA_ALPHA: es la clave con la que la pantalla Chatbot de Royal (Impact) consulta este servicio; no borrarla. royalWorkspaceId viaja en X-Expected-Workspace: si la clave es de otro workspace, Royal responde 409 y no escribe nada.",
   "workspacePorDefecto": "qa-alpha",
-  "anunciosPorWorkspace": {}
+  "anunciosPorWorkspace": {
+    "120250298843000757": "apc",
+    "120250298843010757": "apc",
+    "120250298855290757": "apc"
+  },
+  "_anunciosPorWorkspace": "Id del anuncio de Meta → workspace. Es la fuente más fuerte: gana a las palabras del anuncio y nunca la cambia el cliente. Los tres son los anuncios GA-A, GA-B y GA-C de la campaña Georgia de la cuenta APC (2026-12-19)."
 }
