@@ -3,6 +3,12 @@
 > **Estado: configuración lista, servicio NO creado.** Nada de esto se ha desplegado.
 > Solo Royal QA Alpha y Royal QA Beta. Nunca Impact Enterprises ni APC Millenium.
 > El servicio de producción (rama `main` y su volumen) no se toca.
+
+> **Actualización 2026-12-19 (autorizada por el dueño):** este servicio ya atiende clientes reales con el número del dueño. `qa-alpha` es **Impact Enterprises** (`IS206ZW8IcWZhKAy7vNS`, ya no el antiguo Royal QA Alpha `Dwnqr…`, cerrado) y se añadió **APC Millenium** (`apc`, solo anuncios de Georgia). Variables en Railway, como referencias (nunca pegar el valor):
+> - `CRM_CLAVE_QA_IMPACT` = `${{Agente-ws-tomas-.CRM_CLAVE_IMPACT}}`
+> - `CRM_CLAVE_QA_APC` = `${{royal-cita-ia-apc.CRM_CLAVE_APC}}`
+> - `ROYAL_SALES_URL` = `https://app.royalsalesia.com`
+> - **No borrar** `CRM_CLAVE_QA_ALPHA`: es la clave de servicio con la que la pantalla Chatbot de Royal (Impact) lee este servicio.
 > **Número:** por decisión del dueño del 2026-12-10, QA usa su número +1 682-381-1576 (hoy no está en producción). El log de arranque lo avisa. Si producción vuelve a ese número, hay que volver a bloquearlo en `numerosProduccion` de `ajustes.qa.json`.
 
 ## Qué protege el propio código

@@ -6,7 +6,10 @@ import assert from 'node:assert/strict'
 import { preparar, fetchFalso, mensaje, CLAVE_ALPHA, CLAVE_BETA } from './entorno.js'
 
 const CLAVE_APC = 'rsw_' + 'c'.repeat(39) + '3'
-const WS_IMPACT = 'DwnqrWtEgeG3QRpYytAT'
+const CLAVE_IMPACT = 'rsw_' + 'd'.repeat(39) + '4'
+// Impact Enterprises real; Dwnqr… es el antiguo «[QA cerrada] Royal QA Alpha»
+const WS_IMPACT = 'IS206ZW8IcWZhKAy7vNS'
+const WS_QA_ALPHA_CERRADO = 'DwnqrWtEgeG3QRpYytAT'
 const WS_APC = 'mWKH62sWQHEwjLMvPZ8q'
 const ANUNCIOS_GEORGIA = ['120250298843000757', '120250298843010757', '120250298855290757']
 
@@ -16,7 +19,8 @@ preparar({
     APP_ENV: 'qa',
     STRICT_TENANT_ROUTING: 'true',
     NUMERO_WHATSAPP: '16823811576',
-    CRM_CLAVE_QA_ALPHA: CLAVE_ALPHA,
+    CRM_CLAVE_QA_ALPHA: CLAVE_ALPHA, // clave de servicio: la usa la pantalla Chatbot de Royal (Impact)
+    CRM_CLAVE_QA_IMPACT: CLAVE_IMPACT, // clave de integración de Impact Enterprises
     CRM_CLAVE_QA_BETA: CLAVE_BETA,
     CRM_CLAVE_QA_APC: CLAVE_APC
   }
@@ -28,6 +32,7 @@ const almacen = await import('../almacen.js')
 const calendario = await import('../calendario.js')
 const { crearManejador } = await import('../manejador.js')
 const { usarClienteIA } = await import('../agente.js')
+const crm = await import('../crm.js')
 
 function iaFalsa (respuestas) {
   let i = 0
@@ -70,7 +75,7 @@ test('A02: los anuncios de la campaña Georgia van a APC; el resto sigue en Impa
 
 test('A03: cada workspace usa solo su clave; sin CRM_CLAVE_QA_APC, APC no tiene clave (nunca cae a la de Impact)', () => {
   assert.equal(ws.claveDeWorkspace('apc'), CLAVE_APC)
-  assert.equal(ws.claveDeWorkspace('qa-alpha'), CLAVE_ALPHA)
+  assert.equal(ws.claveDeWorkspace('qa-alpha'), CLAVE_IMPACT)
   const antes = process.env.CRM_CLAVE_QA_APC
   delete process.env.CRM_CLAVE_QA_APC
   try {
@@ -93,7 +98,8 @@ test('A04: Georgia tiene un solo dueño (APC) y avisa al grupo apc Millenium gro
 test('A05: la API de servicio: la clave de APC solo ve APC y nunca abre el QR del número del dueño', () => {
   const lista = ws.listaWorkspaces()
   assert.equal(servicio.resolverWorkspacePorClaveServicio(CLAVE_APC, lista).id, 'apc')
-  assert.equal(servicio.resolverWorkspacePorClaveServicio(CLAVE_ALPHA, lista).id, 'qa-alpha')
+  assert.equal(servicio.resolverWorkspacePorClaveServicio(CLAVE_ALPHA, lista).id, 'qa-alpha', 'la pantalla Chatbot de Impact sigue viendo su servicio')
+  assert.equal(servicio.resolverWorkspacePorClaveServicio(CLAVE_IMPACT, lista), null, 'la clave de integración no abre la API de servicio')
   assert.equal(servicio.puedeVerVinculacion(ws.workspacePorId('apc'), { QR_WORKSPACE_ID: 'qa-alpha' }, {}), false)
 })
 
@@ -161,5 +167,33 @@ test('A07: un prospecto de Texas sigue en Impact con su clave, aunque diga que v
   assert.notEqual(chat.zona, 'apc-georgia')
   assert.ok(salida.avisos.every(a => !a.grupos.includes('apc Millenium group')), 'APC no recibe prospectos de Impact')
   assert.ok(llamadas.length > 0)
-  assert.ok(llamadas.every(l => l.headers['X-Integration-Key'] === CLAVE_ALPHA && l.headers['X-Expected-Workspace'] === WS_IMPACT))
+  assert.ok(llamadas.every(l => l.headers['X-Integration-Key'] === CLAVE_IMPACT && l.headers['X-Expected-Workspace'] === WS_IMPACT))
+})
+
+test('A08 P0: Impact va al workspace real Impact Enterprises; nada apunta al antiguo QA Alpha cerrado', () => {
+  assert.equal(ws.workspacePorId('qa-alpha').nombre, 'Impact Enterprises')
+  assert.equal(ws.workspacePorId('qa-alpha').royalWorkspaceId, WS_IMPACT)
+  assert.ok(ws.listaWorkspaces().every(w => w.royalWorkspaceId !== WS_QA_ALPHA_CERRADO))
+  assert.equal(new Set(ws.listaWorkspaces().map(w => w.royalWorkspaceId)).size, 3, 'cada workspace del bot es un workspace distinto de Royal')
+})
+
+test('A09 P0: sin CRM_CLAVE_QA_IMPACT, Impact no manda nada (fallidos), nunca con la clave de QA Alpha ni la de APC', async () => {
+  const antes = process.env.CRM_CLAVE_QA_IMPACT
+  delete process.env.CRM_CLAVE_QA_IMPACT
+  try {
+    almacen._reiniciarParaPruebas()
+    const llamadas = fetchFalso()
+    const JID = '15550606006@s.whatsapp.net'
+    almacen.crearOActualizarChat(JID, { estado: 'prospecto', telefono: '15550606006', nombre: 'PRUEBA', ciudad: 'Dallas', zona: 'qa-alpha-tx' })
+    almacen.fijarWorkspace(JID, { workspaceId: 'qa-alpha', fuente: 'prueba' })
+    crm.sincronizarProspecto(JID)
+    await crm.procesarColaCrm(async () => {})
+    assert.equal(llamadas.length, 0)
+    const f = almacen.listarFallidos()
+    assert.equal(f.length, 1)
+    assert.equal(f[0].motivo, 'sin_clave_workspace')
+    assert.equal(f[0].workspaceId, 'qa-alpha')
+  } finally {
+    process.env.CRM_CLAVE_QA_IMPACT = antes
+  }
 })
