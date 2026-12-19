@@ -10,12 +10,13 @@ import {
   listarCitas, actualizarCita, listarChats, yaProcesado, registrarCodigoRegalo, fijarWorkspace
 } from './almacen.js'
 import {
-  zonaDesdeAnuncio, zonaPorId, numerosDeZona, gruposDeZona, nombreEstado, hayZonas, quienAtiende, ofertaDesde, ofertaPorId, equipoDe, numeroBonito
+  zonaDesdeAnuncio, zonaPorId, numerosDeZona, gruposDeZona, nombreEstado, hayZonas, ofertaDesde, ofertaPorId, numeroBonito
 } from './zonas.js'
 import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm } from './crm.js'
 import { resolverWorkspaceInicial, zonaDelWorkspace, zonasDelWorkspace, nombreWorkspace } from './workspace.js'
 import { idPrivado } from './privado.js'
 import { detectarIdioma } from './idioma.js'
+import { sinNombresDistribuidor, clientePreguntoCompania, FRASE_DISTRIBUIDOR } from './marca.js'
 
 const esGrupoOEspecial = (jid) =>
   !jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') || jid === 'status@broadcast'
@@ -169,7 +170,20 @@ export function crearManejador (io) {
    * Aviso a Tomás y a la zona del chat (números y grupo, p. ej. "APC Millenium").
    * Las citas por Meet las atiende Tomás: esas solo le llegan a él.
    */
-  const avisarZona = (chat, texto, { modalidad } = {}) => {
+  // Regla de marca (marca.js): lo que ve el prospecto o el grupo de la zona no nombra distribuidores,
+  // y la compañía solo sale si el prospecto la preguntó. El nombre del propio prospecto no se toca.
+  const limpiar = (chat, texto, nombres = []) => sinNombresDistribuidor(texto, {
+    historial: chat?.historial || [],
+    idioma: detectarIdioma(chat?.historial || []),
+    permitirCompania: clientePreguntoCompania(chat?.historial || []),
+    nombresCliente: [chat?.nombre, chat?.nombreReal, ...nombres]
+  })
+  const avisarZona = (chat, textoOriginal, { modalidad, nombres = [] } = {}) => {
+    const texto = sinNombresDistribuidor(textoOriginal, {
+      historial: chat?.historial || [],
+      permitirCompania: clientePreguntoCompania(chat?.historial || []),
+      nombresCliente: [chat?.nombre, chat?.nombreReal, ...nombres]
+    })
     const z = zonaPorId(chat?.zona)
     // los números y grupos de una zona solo reciben chats de SU workspace (si no, solo Tomás)
     const zonaAsignada = z && zonaDelWorkspace(z, chat?.workspaceId) ? z : null
@@ -187,7 +201,7 @@ export function crearManejador (io) {
     const lugar = [chat?.ciudad, chat?.estadoUS ? nombreEstado(chat.estadoUS) : '', chat?.codigoPostal].filter(Boolean).join(', ')
     if (z) {
       const detalle = lugar ? ` (${lugar})` : (chat.zonaFuente === 'anuncio' ? ' (según el anuncio; falta confirmar su ciudad)' : '')
-      return `📍 ${z.nombre || z.id}${detalle} — atiende ${quienAtiende(z)}`
+      return `📍 ${z.nombre || z.id}${detalle} — atiende el ${FRASE_DISTRIBUIDOR}`
     }
     if (lugar) return hayZonas() ? `📍 ${lugar} — fuera de tus zonas` : `📍 ${lugar}`
     return '📍 Zona por confirmar'
@@ -239,7 +253,8 @@ export function crearManejador (io) {
    * @returns {Promise<string[]>} las burbujas que sí salieron
    */
   async function enviarBurbujas (jid, texto, max = 3, op = {}) {
-    const burbujas = texto.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean).slice(0, max)
+    const chat = obtenerChat(jid)
+    const burbujas = limpiar(chat, texto).split(/\n\s*\n/).map(s => s.trim()).filter(Boolean).slice(0, max)
     const enviadas = []
     await escritor.escribirYEnviar(jid, burbujas, {
       ...op,
@@ -363,7 +378,7 @@ export function crearManejador (io) {
       const ch = obtenerChat(jid)
       await avisarZona(ch,
         `❌ *${c.nombre} canceló su cita*\nEra: ${formatoCita(c)}\n${modalidadTexto(c)}\nDijo: "${String(c.motivo).slice(0, 160)}"\n📱 ${numeroBonito(c.telefono || digitos(jid))}`,
-        { modalidad: c.modalidad })
+        { modalidad: c.modalidad, nombres: [c.nombre] })
       sincronizarEstado(jid, 'appointment_cancelled', { appointment: citaParaCrm(c, formatoCita(c)) })
       crm = true
     }
@@ -374,9 +389,9 @@ export function crearManejador (io) {
       const modalidad = anterior.modalidad === 'meet' && nueva.modalidad === 'meet' ? 'meet' : 'presencial'
       await avisarZona(ch,
         `🔁 *${nueva.nombre} cambió su cita*\nAntes: ${formatoCita(anterior)}\nAhora: ${formatoCita(nueva)}\n${modalidadTexto(nueva)}` +
-        `\n👤 Atiende: ${nueva.atiende}` + (motivo ? `\nDijo: "${String(motivo).slice(0, 160)}"` : '') +
+        `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` + (motivo ? `\nDijo: "${String(motivo).slice(0, 160)}"` : '') +
         `\n📱 ${numeroBonito(nueva.telefono || digitos(jid))}`,
-        { modalidad })
+        { modalidad, nombres: [nueva.nombre] })
       if (r.errorCalendario) await avisarDueno(`⚠️ La nueva cita de ${nueva.nombre} quedó guardada, pero no pude crearla en Google Calendar: ${r.errorCalendario}`).catch(() => {})
       sincronizarEstado(jid, 'appointment_rescheduled', {
         appointment: citaParaCrm(nueva, formatoCita(nueva)),
@@ -390,10 +405,10 @@ export function crearManejador (io) {
       const ch = obtenerChat(jid)
       await avisarZona(ch,
         `🗓️ *Nueva cita agendada*\n${c.nombre}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
-        `\n👤 Atiende: ${c.atiende}` +
+        `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` +
         `\n📱 ${numeroBonito(c.telefono || digitos(jid))}` + (c.notas ? `\n📝 ${c.notas}` : '') +
         `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + (ch.anuncio ? `\n📢 ${ch.anuncio}` : ''),
-        { modalidad: c.modalidad })
+        { modalidad: c.modalidad, nombres: [c.nombre] })
       if (r.errorCalendario) await avisarDueno(`⚠️ La cita de ${c.nombre} quedó guardada, pero no pude crearla en Google Calendar: ${r.errorCalendario}`).catch(() => {})
       sincronizarEstado(jid, 'appointment_scheduled', {
         appointment: citaParaCrm(c, formatoCita(c)),
@@ -403,7 +418,7 @@ export function crearManejador (io) {
     }
     if (r.confirmada) {
       const c = r.confirmada
-      await avisarZona(obtenerChat(jid), `✅ *${c.nombre} confirmó su cita*\n${formatoCita(c)}\n${modalidadTexto(c)}`, { modalidad: c.modalidad })
+      await avisarZona(obtenerChat(jid), `✅ *${c.nombre} confirmó su cita*\n${formatoCita(c)}\n${modalidadTexto(c)}`, { modalidad: c.modalidad, nombres: [c.nombre] })
       sincronizarEstado(jid, 'appointment_confirmed', { appointment: citaParaCrm(c, formatoCita(c)) })
       crm = true
     }
@@ -647,14 +662,15 @@ export function crearManejador (io) {
               ? `Recuerda que tienes tu ${chat.regalo.nombre} 🎁`
               : 'Recuerda que tienes un regalo premium para tu cocina 🎁')
         const texto = idioma === 'en'
-          ? `Hi${nombre ? ' ' + nombre : ''}! This is Sofía, from ${equipoDe(zonaPorId(c.zona))}'s team 😊 I'm writing to confirm your appointment tomorrow, ${cuando}, ${donde}.\n\nCan you confirm we're still on? ${regalo}`
-          : `¡Hola${nombre ? ' ' + nombre : ''}! Soy Sofía, del equipo de ${equipoDe(zonaPorId(c.zona))} 😊 Te escribo para confirmar tu cita de mañana, ${cuando}, ${donde}.\n\n¿Nos confirmas que todo sigue en pie? ${regalo}`
+          ? `Hi${nombre ? ' ' + nombre : ''}! This is Sofía 😊 I'm writing to confirm your appointment tomorrow, ${cuando}, ${donde}.\n\nCan you confirm we're still on? ${regalo}`
+          : `¡Hola${nombre ? ' ' + nombre : ''}! Soy Sofía 😊 Te escribo para confirmar tu cita de mañana, ${cuando}, ${donde}.\n\n¿Nos confirmas que todo sigue en pie? ${regalo}`
         try {
-          await escritor.escribirYEnviar(c.chatId, [texto], { humana: escrituraHumana() })
+          const limpio = limpiar(chat, texto, [c.nombre])
+          await escritor.escribirYEnviar(c.chatId, [limpio], { humana: escrituraHumana() })
           await apagarEscribiendo(c.chatId)
-          if (chat) agregarAlHistorial(c.chatId, 'bot', texto)
+          if (chat) agregarAlHistorial(c.chatId, 'bot', limpio)
           actualizarCita(c.id, { recordatorio: { enviado: Date.now() } })
-          await avisarZona(chat || { zona: c.zona }, `⏰ Recordatorio enviado a ${c.nombre} para su cita de ${formatoCita(c)} (${c.modalidad === 'meet' ? 'Meet' : 'presencial'}).`, { modalidad: c.modalidad })
+          await avisarZona(chat || { zona: c.zona }, `⏰ Recordatorio enviado a ${c.nombre} para su cita de ${formatoCita(c)} (${c.modalidad === 'meet' ? 'Meet' : 'presencial'}).`, { modalidad: c.modalidad, nombres: [c.nombre] })
         } catch (e) {
           console.error('No pude enviar el recordatorio', c.id, e.message) // c.id es el id de la cita, no un teléfono
         }
@@ -667,7 +683,7 @@ export function crearManejador (io) {
         actualizarCita(c.id, { recordatorio: { ...c.recordatorio, avisoSinRespuesta: Date.now() } })
         await avisarZona(chat || { zona: c.zona },
           `⚠️ *${c.nombre} no ha confirmado* su cita de ${formatoCita(c)} (${c.modalidad === 'meet' ? 'Meet' : 'presencial'}).\n📱 ${numeroBonito(c.telefono || digitos(c.chatId))}`,
-          { modalidad: c.modalidad }).catch(() => {})
+          { modalidad: c.modalidad, nombres: [c.nombre] }).catch(() => {})
       }
     }
   }

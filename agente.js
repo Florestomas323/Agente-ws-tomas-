@@ -7,10 +7,11 @@ import { consultarDisponibilidad, crearCita, cancelarCita, formatoHumano, format
 import { obtenerChat, crearOActualizarChat, listarCitas, actualizarCita } from './almacen.js'
 import {
   hayZonas, zonaPorId, zonaDesdeUbicacion, zonasParaIA, codigoEstado, nombreEstado, quienAtiende, zonaHorariaDe,
-  zonaHorariaEstado, estadoDesdeZip, ofertaPorId, ofertaValeEn, equipoDe
+  zonaHorariaEstado, estadoDesdeZip, ofertaPorId, ofertaValeEn
 } from './zonas.js'
 import { zonaDelWorkspace, workspaceDeZona, zonasDelWorkspace } from './workspace.js'
 import { detectarIdioma, reglaIdioma } from './idioma.js'
+import { reglaDistribuidor, FRASE_DISTRIBUIDOR } from './marca.js'
 import { elegirRuta } from './ruta.js'
 import { idPrivado } from './privado.js'
 
@@ -112,11 +113,11 @@ const HERRAMIENTAS = [
   },
   {
     name: 'pasar_a_humano',
-    description: 'Avisa a Tomás para que él continúe la conversación personalmente. Después de usarla, Sofía deja de contestar en este chat.',
+    description: 'Avisa al dueño para que una persona continúe la conversación. Después de usarla, Sofía deja de contestar en este chat.',
     input_schema: {
       type: 'object',
       properties: {
-        motivo: { type: 'string', description: 'Por qué necesita a Tomás' },
+        motivo: { type: 'string', description: 'Por qué necesita a una persona' },
         resumen: { type: 'string', description: 'Resumen corto de la conversación y datos del cliente' }
       },
       required: ['motivo', 'resumen']
@@ -164,14 +165,10 @@ function sistema (chat, { seguimiento = false } = {}) {
   // demora: solo si el último mensaje es del cliente y nadie le contestó (no en seguimientos)
   const ultimoMsg = (chat.historial || []).at(-1)
   const demora = !seguimiento && ultimoMsg?.rol === 'cliente' ? Date.now() - ultimoMsg.t : 0
-  const equipo = equipoDe(zona)
-  const esEquipoTomas = /tom[aá]s/i.test(equipo)
   const idioma = detectarIdioma(chat.historial || [])
   const contexto = [
     reglaIdioma(idioma),
-    zona || chat.ciudad
-      ? `Te presentas como "Sofía, del equipo de ${equipo}".${esEquipoTomas ? '' : ' En esta conversación no menciones a Tomás: todo es el equipo de ' + equipo + '.'}`
-      : 'Todavía no sabes de qué estado es: preséntate solo como Sofía, sin decir de qué equipo, y pide primero su nombre.',
+    zona || chat.ciudad ? 'Te presentas solo como "Sofía".' : 'Todavía no sabes de qué estado es: preséntate solo como "Sofía" y pide primero su nombre.',
     `Fecha y hora actual: ${formatoHumano(DateTime.now().setZone(tzDelCliente(chat)))} (hora local del cliente${chat.estadoUS || zona ? '' : ', supuesta de Texas'}).`,
     demora > 60 * 60_000 ? `Su último mensaje llegó hace ${hace(demora)} y no se le había contestado: empieza disculpándote en pocas palabras por la demora.` : '',
     chat.nombre ? `Nombre de perfil de WhatsApp del cliente: ${chat.nombre} (confírmalo, puede no ser su nombre real).` : '',
@@ -179,9 +176,9 @@ function sistema (chat, { seguimiento = false } = {}) {
     chat.origen === 'anuncio' ? 'Este cliente llegó desde un anuncio de Facebook/Instagram.' : '',
     chat.anuncio ? `Anuncio: ${chat.anuncio}` : '',
     chat.ciudad ? `Ubicación guardada: ${chat.ciudad}${chat.estadoUS ? ', ' + nombreEstado(chat.estadoUS) : ''}${chat.codigoPostal ? ' ' + chat.codigoPostal : ''}.` : 'Todavía no sabes dónde vive: pregúntale su ciudad y código postal.',
-    zona && chat.ciudad ? `Zona: ${zona.nombre || zona.id}. La cita presencial la atiende un asesor del equipo de ${equipo}; por Meet, "un asesor del equipo".` : '',
+    zona && chat.ciudad ? `Zona: ${zona.nombre || zona.id}. La cita (presencial o por Meet) la atiende el ${FRASE_DISTRIBUIDOR}.` : '',
     zona && !chat.ciudad ? `Por el anuncio, parece de ${zona.nombre || zona.id}. Confirma su ciudad y código postal con guardar_ubicacion antes de consultar horarios.` : '',
-    !zona && chat.ciudad && hayZonas() ? 'Vive fuera de las zonas presenciales: la cita solo puede ser por Google Meet con un asesor del equipo.' : '',
+    !zona && chat.ciudad && hayZonas() ? `Vive fuera de las zonas presenciales: la cita solo puede ser por Google Meet con el ${FRASE_DISTRIBUIDOR}.` : '',
     chat.aceptoDemo ? 'Ya aceptó la cita para recibir su regalo.' : '',
     citas.length ? `Este cliente YA tiene cita: ${citas.map(describir).join('; ')}.` : 'Este cliente todavía no tiene cita.',
     ofertaOriginal && !oferta ? `Llegó por la promoción "${ofertaOriginal.nombre}", pero no aplica donde vive: no la menciones más ni envíes su enlace.` : '',
@@ -196,7 +193,8 @@ function sistema (chat, { seguimiento = false } = {}) {
   const bloqueOferta = oferta
     ? `\n\n## Promoción de este anuncio: ${oferta.nombre}\n${oferta.instrucciones || ''}`
     : ''
-  return cargarInstrucciones() + bloqueZonas + bloqueOferta + '\n\n## Contexto de esta conversación\n' + contexto
+  // la regla de marca va primero y vale para todos los workspaces (ver marca.js)
+  return reglaDistribuidor(chat) + '\n\n' + cargarInstrucciones() + bloqueZonas + bloqueOferta + '\n\n## Contexto de esta conversación\n' + contexto
 }
 
 /** Convierte el historial guardado en mensajes para Claude (une mensajes seguidos del mismo rol) */
@@ -504,7 +502,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
 
   if (nombre === 'pasar_a_humano') {
     resultado.humano = { motivo: entrada.motivo, resumen: entrada.resumen }
-    return { ok: true, nota: 'El equipo fue avisado. Despídete brevemente diciendo que un asesor del equipo le escribirá pronto (no digas nombres).' }
+    return { ok: true, nota: `El equipo fue avisado. Despídete brevemente diciendo que el ${FRASE_DISTRIBUIDOR} le escribirá pronto (no digas nombres).` }
   }
   return { error: 'Herramienta desconocida' }
 }
