@@ -1,6 +1,7 @@
 // Decide a qué mensajes contestar, cuándo callarse y cuándo avisarte.
 // No depende de Baileys directamente: recibe funciones para enviar (así se puede probar sin WhatsApp).
-import { ajustes } from './config.js'
+import { ajustes, config } from './config.js'
+import { crearEscritor } from './escritura.js'
 import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance } from './agente.js'
 import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
@@ -155,6 +156,7 @@ export function filtrarLoteAppend (messages, esIdDelBot = () => false, tope = 10
  * @param {object} io
  * @param {(jid:string, texto:string)=>Promise<void>} io.enviarTexto
  * @param {(jid:string, activo:boolean)=>Promise<void>} io.escribiendo
+ * @param {(ms:number)=>Promise<void>} [io.dormir]  espera entre «escribiendo» y el envío (para pruebas; por defecto, setTimeout)
  * @param {(texto:string, extras?:string[], grupos?:string[])=>Promise<void>} io.avisar  aviso a Tomás y, si se pasan, a otros números y grupos
  * @param {(id:string)=>boolean} io.esIdDelBot
  * @param {(jid:string)=>boolean} io.esChatPropio
@@ -210,17 +212,41 @@ export function crearManejador (io) {
     temporizadores.set(jid, setTimeout(() => contestar(jid), espera))
   }
 
-  /** Manda texto en burbujas, con pausas de escritura como una persona */
-  async function enviarBurbujas (jid, texto, max = 3) {
+  // Cada texto de Sofía al cliente: «escribiendo» → pausa según el largo → texto; entre textos,
+  // el indicador se apaga un instante y vuelve. Es por chat: los demás chats no esperan.
+  const escritor = crearEscritor({
+    presencia: (jid, activo) => io.escribiendo(jid, activo),
+    enviar: (jid, texto) => io.enviarTexto(jid, texto),
+    dormir: io.dormir || pausa,
+    cfg: () => config.escritura
+  })
+  const escrituraHumana = () => ajustes.simularEscritura !== false
+  const apagarEscribiendo = async (jid) => { try { await io.escribiendo(jid, false) } catch {} }
+
+  /** ¿El cliente escribió algo nuevo después de `ref` (el mensaje que se está contestando)? */
+  function clienteEscribioDespues (jid, ref) {
+    const h = obtenerChat(jid)?.historial || []
+    const i = h.indexOf(ref)
+    const despues = i >= 0 ? h.slice(i + 1) : h.filter(x => ref && x.t > ref.t)
+    return despues.some(x => x.rol === 'cliente')
+  }
+
+  /**
+   * Manda texto en burbujas, cada una con «escribiendo» y pausa como una persona. Cada burbuja
+   * se anota en el historial al salir (así el orden es el real). Si `seguir` dice que no (Tomás
+   * tomó el chat o el cliente escribió algo nuevo), no manda las burbujas que faltan: lo nuevo
+   * se contesta en la siguiente respuesta, sin textos viejos fuera de orden.
+   * @returns {Promise<string[]>} las burbujas que sí salieron
+   */
+  async function enviarBurbujas (jid, texto, max = 3, op = {}) {
     const burbujas = texto.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean).slice(0, max)
-    for (const b of burbujas) {
-      await io.escribiendo(jid, true)
-      if (ajustes.simularEscritura !== false) {
-        const ms = (1200 + b.length * 40) * (0.8 + Math.random() * 0.4)
-        await pausa(Math.min(ms, 8000))
-      }
-      await io.enviarTexto(jid, b)
-    }
+    const enviadas = []
+    await escritor.escribirYEnviar(jid, burbujas, {
+      ...op,
+      humana: escrituraHumana(),
+      alEnviar: (b) => { enviadas.push(b); agregarAlHistorial(jid, 'bot', b) }
+    })
+    return enviadas
   }
 
   /** Resumen para Tomás cuando toma un chat (desde el teléfono o desde la app) */
@@ -264,23 +290,27 @@ export function crearManejador (io) {
         if (ajustes.simularEscritura !== false) await pausa(1000 + Math.random() * 2500)
       }
 
-      await io.escribiendo(jid, true)
+      // «escribiendo» mientras la IA piensa; si la presencia falla, la respuesta sigue igual
+      try { await io.escribiendo(jid, true) } catch {}
+      const escribiendoDesde = Date.now()
       const r = await responder(jid)
 
       // si Tomás intervino mientras la IA pensaba, no se envía nada… pero lo que ya hicieron las
       // herramientas (cita, cancelación, etc.) igual se avisa y se pasa al CRM
       const despues = obtenerChat(jid)
       const enviar = despues.estado === 'prospecto' || r.humano
+      // antes de cada burbuja siguiente: que Tomás no haya tomado el chat ni el cliente escrito algo
+      // nuevo mientras Sofía «escribía» (lo que llegó mientras la IA pensaba sigue como siempre)
+      const inicioEnvio = obtenerChat(jid)?.historial?.at(-1)
+      const seguir = () => (obtenerChat(jid)?.estado === 'prospecto' || r.humano) && !clienteEscribioDespues(jid, inicioEnvio)
       try {
+        let salieron = 0
         if (enviar && r.texto) {
-          await enviarBurbujas(jid, r.texto)
-          agregarAlHistorial(jid, 'bot', r.texto)
+          salieron = (await enviarBurbujas(jid, r.texto, 3, { seguir, yaEscribiendoDesde: escribiendoDesde })).length
         }
-        if (enviar && r.experiencia) {
+        if (enviar && r.experiencia && (!salieron || seguir())) {
           // el enlace de la promoción va tal cual, en su propio mensaje, para que salga exacto
-          await io.escribiendo(jid, true)
-          if (ajustes.simularEscritura !== false) await pausa(2500)
-          await io.enviarTexto(jid, r.experiencia)
+          await escritor.escribirYEnviar(jid, [r.experiencia], { humana: escrituraHumana(), despuesDeOtro: salieron > 0 })
           agregarAlHistorial(jid, 'bot', r.experiencia)
           crearOActualizarChat(jid, { experienciaEnviada: Date.now() })
           marcarAvance(jid, 'experiencia', 'Experiencia enviada')
@@ -620,7 +650,8 @@ export function crearManejador (io) {
           ? `Hi${nombre ? ' ' + nombre : ''}! This is Sofía, from ${equipoDe(zonaPorId(c.zona))}'s team 😊 I'm writing to confirm your appointment tomorrow, ${cuando}, ${donde}.\n\nCan you confirm we're still on? ${regalo}`
           : `¡Hola${nombre ? ' ' + nombre : ''}! Soy Sofía, del equipo de ${equipoDe(zonaPorId(c.zona))} 😊 Te escribo para confirmar tu cita de mañana, ${cuando}, ${donde}.\n\n¿Nos confirmas que todo sigue en pie? ${regalo}`
         try {
-          await io.enviarTexto(c.chatId, texto)
+          await escritor.escribirYEnviar(c.chatId, [texto], { humana: escrituraHumana() })
+          await apagarEscribiendo(c.chatId)
           if (chat) agregarAlHistorial(c.chatId, 'bot', texto)
           actualizarCita(c.id, { recordatorio: { enviado: Date.now() } })
           await avisarZona(chat || { zona: c.zona }, `⏰ Recordatorio enviado a ${c.nombre} para su cita de ${formatoCita(c)} (${c.modalidad === 'meet' ? 'Meet' : 'presencial'}).`, { modalidad: c.modalidad })
@@ -673,9 +704,10 @@ export function crearManejador (io) {
         const r = await responder(chat.id, { seguimiento: hechos + 1 })
         const ahoraChat = obtenerChat(chat.id)
         if (!r.texto || ahoraChat.estado !== 'prospecto' || ahoraChat.historial.at(-1)?.t !== ult.t) continue
-        await enviarBurbujas(chat.id, r.texto, 2)
-        await io.escribiendo(chat.id, false)
-        agregarAlHistorial(chat.id, 'bot', r.texto)
+        const sigue = () => obtenerChat(chat.id)?.estado === 'prospecto' && obtenerChat(chat.id).historial.at(-1)?.rol === 'bot'
+        const salieron = await enviarBurbujas(chat.id, r.texto, 2, { seguir: sigue })
+        await apagarEscribiendo(chat.id)
+        if (!salieron.length) continue
         crearOActualizarChat(chat.id, { seguimiento: { n: hechos + 1, t: Date.now() } })
         console.log(`Seguimiento ${hechos + 1} enviado a ${idPrivado(chat.id)}`)
       } catch (e) {

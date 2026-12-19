@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { configEscritura } from './escritura.js'
 
 const aqui = path.dirname(fileURLToPath(import.meta.url))
 const env = process.env
@@ -21,7 +22,9 @@ export const config = {
   calendarioClave: env.CALENDARIO_CLAVE || '',
   meetEnlace: (env.MEET_LINK || '').trim(),          // enlace fijo de Meet de respaldo (opcional; lo normal es uno por cita)
   carpetaDatos: env.DATA_DIR || path.join(aqui, 'datos'),
-  puerto: Number(env.PORT || 3000)
+  puerto: Number(env.PORT || 3000),
+  // «escribiendo…» + pausa antes de cada texto al cliente (ESCRITURA_HUMANA=off la desactiva)
+  escritura: configEscritura(env)
 }
 
 /** Archivo de ajustes: ajustes.json, o el que diga AJUSTES_ARCHIVO (p. ej. ajustes.qa.json para QA) */

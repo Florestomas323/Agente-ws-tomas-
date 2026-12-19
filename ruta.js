@@ -73,7 +73,8 @@ export function mensajesPendientes (historial = []) {
 
 function negociacionEnCurso (historial, nPendientes) {
   const previos = historial.slice(0, historial.length - nPendientes)
-  const delEquipo = previos.filter(h => h.rol === 'bot' || h.rol === 'tomas').slice(-2)
+  // últimas 4 entradas del equipo: cada burbuja de Sofía se guarda aparte (hasta 3 + el enlace)
+  const delEquipo = previos.filter(h => h.rol === 'bot' || h.rol === 'tomas').slice(-4)
   return delEquipo.some(h => NEGOCIACION_BOT.test(normalizar(h.texto)))
 }
 

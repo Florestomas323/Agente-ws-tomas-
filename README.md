@@ -57,6 +57,12 @@ En console.anthropic.com → **API Keys** → **Create Key**. Cópiala; la usar�
 | `MODELO_IA` | *(opcional)* modelo para precio, objeciones, citas y todo lo dudoso. Por defecto `claude-sonnet-5-5` |
 | `MODELO_IA_SIMPLE` | *(opcional)* modelo para saludos y respuestas simples. Por defecto `claude-haiku-5-5` (Haiku 5.5) |
 | `ENRUTAR_MODELOS` | *(opcional)* `off` para que todo lo conteste `MODELO_IA`, como antes. Por defecto encendido |
+| `ESCRITURA_HUMANA` | *(opcional)* `off` quita las pausas de «escribiendo…» (el indicador se sigue mandando). Por defecto encendido |
+| `ESCRITURA_BASE_MS` / `ESCRITURA_MS_POR_CARACTER` | *(opcional)* pausa = base + caracteres × ms. Por defecto `1000` y `40` |
+| `ESCRITURA_MIN_MS` / `ESCRITURA_MAX_MS` | *(opcional)* límites de esa pausa. Por defecto `1500` y `8000` |
+| `ESCRITURA_VARIACION` | *(opcional)* variación al azar (0,2 = ±20 %). Por defecto `0.2` |
+| `ESCRITURA_MICROPAUSA_MIN_MS` / `ESCRITURA_MICROPAUSA_MAX_MS` | *(opcional)* instante sin «escribiendo» entre un mensaje y el siguiente. Por defecto `600` y `1400` |
+| `ESCRITURA_REFRESCO_MS` | *(opcional)* cada cuánto se renueva «escribiendo» en pausas largas. Por defecto `8000` |
 | `CALENDARIO_URL` y `CALENDARIO_CLAVE` | el puente con Google Calendar (`Code.gs`): crea cada cita en tu calendario, con Angy invitada y su enlace único de Meet |
 | `ROYAL_SALES_URL` | dirección de Royal Sales IA (por ejemplo `https://royal-sales-ia.vercel.app`) |
 | `CRM_CLAVE_IMPACT` | clave de integración del workspace **Impact Enterprises** (Texas y clientes de otros estados) |
@@ -166,6 +172,13 @@ Antes de cada respuesta, `ruta.js` mira **solo ese chat** (los mensajes sin cont
 
 Haiku recibe las mismas instrucciones y herramientas del workspace del chat, pero no ejecuta ninguna: si quiere usar una (ubicación, horarios, cita…), si falla o no termina con un texto, se descarta su intento sin enviar nada y contesta Sonnet. Los seguimientos y el resumen para Tomás siguen con Sonnet. Las notas de voz se transcriben igual que siempre (OpenAI) y el texto transcrito pasa por las mismas reglas. En los logs queda una línea `[RUTA-IA]` con el chat abreviado, el modelo y el motivo (nunca el texto del cliente).
 
+## Cómo «escribe» Sofía
+Antes de **cada** mensaje al cliente (respuesta, cada burbuja, enlace de la promoción, recordatorio y seguimientos), Sofía muestra «escribiendo…», espera según el largo del texto y lo envía. Entre un mensaje y el siguiente, el indicador se apaga un instante y vuelve a aparecer:
+
+`escribiendo → pausa → mensaje 1 → (se apaga 0,6–1,4 s) → escribiendo → pausa → mensaje 2`
+
+La pausa es `1000 ms + 40 ms por carácter`, ±20 % al azar, entre 1,5 s y 8 s. En la primera burbuja se descuenta el tiempo que ya estuvo «escribiendo» mientras la IA pensaba. Si mandar «escribiendo» falla, el mensaje sale igual. Cada chat espera por su cuenta: los demás chats no se frenan. Si el cliente escribe algo nuevo mientras Sofía escribe la siguiente burbuja (o Tomás toma el chat), las burbujas que faltan no se mandan y lo nuevo se contesta en la siguiente respuesta. Los avisos a ti y a los grupos salen sin pausa. Se apaga por workspace con `"simularEscritura": false` en los ajustes, o en todo el servicio con `ESCRITURA_HUMANA=off`.
+
 ## Costos aproximados
 - Railway Hobby: unos $5 al mes.
 - IA: unos centavos por conversación con pocos prospectos al día.
@@ -186,6 +199,7 @@ Haiku recibe las mismas instrucciones y herramientas del workspace del chat, per
 | `zonas.js` | Zonas por estado: detección por anuncio y ciudad |
 | `crm.js` | Mantiene al día el CRM de cada zona (con reintentos) |
 | `audio.js` | Transcribe las notas de voz (OpenAI) |
+| `escritura.js` | «Escribiendo…» y pausas antes de cada mensaje al cliente |
 | `ruta.js` | Elige el modelo de cada respuesta (Haiku o Sonnet) con reglas fijas, sin llamar a la IA |
 | `panel.js` | Servidor de la app y sus datos |
 | `app.html` | La app (pantallas Hoy, Chats, Citas, Ajustes) |
