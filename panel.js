@@ -20,6 +20,7 @@ import {
 import { nombreWorkspace, listaWorkspaces } from './workspace.js'
 import { resolverWorkspacePorClaveServicio, claveDePeticion, puedeVerVinculacion, respuestaVinculacion } from './servicio.js'
 import { procesarColaCrm } from './crm.js'
+import { textoEleccion } from './ruleta.js'
 import { ICONO_180, ICONO_192, ICONO_512 } from './icono.js'
 import { listaZonas, zonaPorId, nombreEstado, ofertaPorId } from './zonas.js'
 
@@ -138,7 +139,9 @@ function resumenChat (c) {
     crm: c.crm ? true : false,
     avance: c.avance || '',
     oferta: ofertaPorId(c.oferta)?.nombre || '',
-    regalo: c.regalo ? c.regalo.nombre + (c.regalo.codigo ? ' (' + c.regalo.codigo + ')' : '') + (c.regalo.duplicado ? ' ⚠️ código repetido' : '') : '',
+    regalo: c.regalo
+      ? (c.regalo.origen === 'ruleta' ? 'Ruleta: ' : '') + c.regalo.nombre + (c.regalo.codigo ? ' (' + c.regalo.codigo + ')' : '') + (c.regalo.duplicado ? ' ⚠️ código repetido' : '') + (c.regalo.codigoNoCoincide ? ' ⚠️ código de otro número' : '')
+      : (c.eleccionRegalo ? textoEleccion(c.eleccionRegalo.opcion) : ''),
     noInteresado: Boolean(c.noInteresado),
     seguimientos: c.seguimiento?.n || 0,
     resumen: c.resumen?.texto || '',

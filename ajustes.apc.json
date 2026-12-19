@@ -131,6 +131,8 @@
   "maxRespuestasPorChatAlDia": 40,
   "edadMaximaMensajeHoras": 24,
   "transcribirAudios": true,
+  "_ruletaUrl": "URL base de la ruleta de regalos (https). Vacía = Sofía no manda enlace: anota la elección, le dice al cliente que se lo envía en cuanto esté listo y te avisa. La variable RULETA_URL de Railway manda sobre este valor.",
+  "ruletaUrl": "",
   "ofertas": [
     {
       "id": "sombrero",

@@ -3,6 +3,7 @@
 import { ajustes, config } from './config.js'
 import { crearEscritor } from './escritura.js'
 import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance } from './agente.js'
+import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta } from './ruleta.js'
 import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
 import {
@@ -210,6 +211,14 @@ export function crearManejador (io) {
     const o = ofertaPorId(chat?.oferta)
     return o ? `\n🎁 Promoción: ${o.nombre}${chat.ofertaNoAplica ? ' (no aplica donde vive)' : ''}` : ''
   }
+  /** Cómo quiere su regalo (ruleta o premio sorpresa) y, si ya lo ganó, cuál */
+  const etiquetaRegalo = (chat) => {
+    const partes = []
+    const e = chat?.eleccionRegalo
+    if (e) partes.push(e.opcion === 'ruleta' ? `🎡 Regalo: ${textoEleccion('ruleta')} (código ${codigoRuleta(telefonoRuleta(chat))}${chat.ruletaEnviada ? ', enlace enviado' : ', enlace pendiente'})` : `🎁 Regalo: ${textoEleccion(e.opcion)}`)
+    if (chat?.regalo?.origen === 'ruleta') partes.push(`🏆 Ganó en la ruleta: ${chat.regalo.nombre}${chat.regalo.codigo ? ` (código ${chat.regalo.codigo})` : ''}`)
+    return partes.length ? '\n' + partes.join('\n') : ''
+  }
   const crmAhora = () => procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
 
   const temporizadores = new Map()
@@ -329,8 +338,18 @@ export function crearManejador (io) {
           agregarAlHistorial(jid, 'bot', r.experiencia)
           crearOActualizarChat(jid, { experienciaEnviada: Date.now() })
           marcarAvance(jid, 'experiencia', 'Experiencia enviada')
+          salieron++
         } else if (r.experiencia) {
           r.experiencia = null // no salió: Sofía podrá mandarlo después
+        }
+        if (enviar && r.ruleta && (!salieron || seguir())) {
+          // el enlace personal de la ruleta, tal cual y en su propia burbuja
+          await escritor.escribirYEnviar(jid, [r.ruleta], { humana: escrituraHumana(), despuesDeOtro: salieron > 0 })
+          agregarAlHistorial(jid, 'bot', r.ruleta)
+          crearOActualizarChat(jid, { ruletaEnviada: Date.now() })
+          marcarAvance(jid, 'ruleta', 'Enlace de la ruleta enviado')
+        } else if (r.ruleta) {
+          r.ruleta = null // no salió: en la próxima respuesta Sofía puede mandarlo
         }
       } finally {
         await io.escribiendo(jid, false).catch(() => {})
@@ -373,6 +392,19 @@ export function crearManejador (io) {
       crm = true
     }
     if (r.aceptoDemo || r.experiencia) { sincronizarEstado(jid, 'progress'); crm = true }
+    if (r.eleccionRegalo) {
+      const ch = obtenerChat(jid)
+      console.log(`[REGALO] ${idPrivado(jid)} eleccion=${r.eleccionRegalo.opcion}${r.eleccionRegalo.opcion === 'ruleta' ? ' enlace=' + (ch.ruletaEnviada ? 'enviado' : 'pendiente') : ''}`)
+      await avisarZona(ch, `🎁 *${ch.nombreReal || ch.nombre || 'Prospecto'}* eligió su regalo${etiquetaRegalo(ch)}\n${etiquetaZona(ch)}\n📱 ${numeroBonito(tel(ch, jid))}`).catch(() => {})
+      sincronizarProspecto(jid)
+      sincronizarEstado(jid, 'progress')
+      crm = true
+    }
+    if (r.ruletaSinUrl && !obtenerChat(jid).avisoRuletaSinUrl) {
+      console.log(`[REGALO] ${idPrivado(jid)} ruleta sin URL configurada: no se mandó enlace`)
+      const ch = crearOActualizarChat(jid, { avisoRuletaSinUrl: Date.now() })
+      await avisarDueno(`🎡 *${ch.nombreReal || ch.nombre || 'Un prospecto'}* eligió girar la ruleta, pero no hay URL de la ruleta configurada (variable RULETA_URL o "ruletaUrl" en ajustes), así que no se le mandó enlace. Sofía le dijo que se lo envía en cuanto esté listo y sigue con la cita.\nSu código: ${codigoRuleta(telefonoRuleta(ch))}\n📱 ${numeroBonito(tel(ch, jid))}`).catch(() => {})
+    }
     if (r.cancelada) {
       const c = r.cancelada
       const ch = obtenerChat(jid)
@@ -407,7 +439,7 @@ export function crearManejador (io) {
         `🗓️ *Nueva cita agendada*\n${c.nombre}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
         `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` +
         `\n📱 ${numeroBonito(c.telefono || digitos(jid))}` + (c.notas ? `\n📝 ${c.notas}` : '') +
-        `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + (ch.anuncio ? `\n📢 ${ch.anuncio}` : ''),
+        `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + etiquetaRegalo(ch) + (ch.anuncio ? `\n📢 ${ch.anuncio}` : ''),
         { modalidad: c.modalidad, nombres: [c.nombre] })
       if (r.errorCalendario) await avisarDueno(`⚠️ La cita de ${c.nombre} quedó guardada, pero no pude crearla en Google Calendar: ${r.errorCalendario}`).catch(() => {})
       sincronizarEstado(jid, 'appointment_scheduled', {
@@ -433,7 +465,7 @@ export function crearManejador (io) {
       const ch = obtenerChat(jid)
       await avisarZona(ch,
         `🙋 *Un prospecto necesita que le escribas tú*\n${ch.nombre || ''} — ${numeroBonito(tel(ch, jid))}` +
-        `\nMotivo: ${r.humano.motivo}\nResumen: ${r.humano.resumen}\n${etiquetaZona(ch)}${etiquetaOferta(ch)}`
+        `\nMotivo: ${r.humano.motivo}\nResumen: ${r.humano.resumen}\n${etiquetaZona(ch)}${etiquetaOferta(ch)}${etiquetaRegalo(ch)}`
       )
     }
     if (crm) crmAhora()
@@ -545,9 +577,9 @@ export function crearManejador (io) {
     // si escribe, se reinician los seguimientos
     if (chat.seguimiento) crearOActualizarChat(jid, { seguimiento: null })
 
-    // regreso desde «Reclamar premio»: mismo prospecto, se registra el regalo
-    const regalo = chat.oferta ? leerRegalo(texto) : null
-    if (regalo) await registrarRegalo(jid, regalo)
+    // regreso desde la ruleta (en cualquier campaña) o desde «Reclamar premio» de la promoción
+    const regalo = leerRegresoRuleta(texto) || (chat.oferta ? leerRegalo(texto) : null)
+    if (regalo && ['prospecto', 'pausado', 'humano'].includes(obtenerChat(jid).estado)) await registrarRegalo(jid, regalo)
 
     if (nuevoProspecto) {
       marcarAvance(jid, 'inicio', 'Conversación iniciada')
@@ -571,18 +603,30 @@ export function crearManejador (io) {
   async function registrarRegalo (jid, regalo) {
     const chat = obtenerChat(jid)
     const o = ofertaPorId(chat.oferta)
+    const esRuleta = regalo.origen === 'ruleta'
+    const donde = esRuleta ? 'la ruleta' : `"${o?.nombre || 'la promoción'}"`
     if (chat.regalo && chat.regalo.codigo && regalo.codigo && chat.regalo.codigo !== regalo.codigo) {
-      await avisarDueno(`⚠️ ${chat.nombre || 'Un prospecto'} mandó un segundo premio de "${o?.nombre || 'la promoción'}" (${regalo.nombre}, ${regalo.codigo}); ya tenía ${chat.regalo.nombre} (${chat.regalo.codigo}). Se queda el primero.\n📱 ${numeroBonito(tel(chat, jid))}`).catch(() => {})
+      await avisarDueno(`⚠️ ${chat.nombre || 'Un prospecto'} mandó un segundo premio de ${donde} (${regalo.nombre}, ${regalo.codigo}); ya tenía ${chat.regalo.nombre} (${chat.regalo.codigo}). Se queda el primero.\n📱 ${numeroBonito(tel(chat, jid))}`).catch(() => {})
       return
     }
     if (chat.regalo && (!regalo.codigo || chat.regalo.codigo === regalo.codigo)) return
+    // la ruleta da a cada número su propio código: si no coincide, el equipo lo revisa
+    const esperado = esRuleta ? codigoRuleta(telefonoRuleta(chat)) : ''
+    const codigoNoCoincide = Boolean(esRuleta && esperado && regalo.codigo !== esperado)
     const usadoPor = regalo.codigo ? registrarCodigoRegalo(regalo.codigo, jid) : null
-    crearOActualizarChat(jid, { regalo: { ...regalo, t: Date.now(), ...(usadoPor ? { duplicado: usadoPor } : {}) } })
-    marcarAvance(jid, 'regalo', 'Regalo revelado')
+    crearOActualizarChat(jid, {
+      regalo: { ...regalo, t: Date.now(), ...(usadoPor ? { duplicado: usadoPor } : {}), ...(codigoNoCoincide ? { codigoNoCoincide: true } : {}) },
+      ...(esRuleta && !chat.eleccionRegalo ? { eleccionRegalo: { opcion: 'ruleta', t: Date.now() } } : {})
+    })
+    marcarAvance(jid, 'regalo', esRuleta ? 'Ganó en la ruleta' : 'Regalo revelado')
+    if (esRuleta) console.log(`[REGALO] ${idPrivado(jid)} regreso_ruleta codigo=${codigoNoCoincide ? 'no_coincide' : 'ok'}${usadoPor ? ' duplicado' : ''}`)
     const ch = obtenerChat(jid)
     const cita = citasVigentes(jid)[0]
     await avisarZona(ch,
-      `🎁 *${ch.nombreReal || ch.nombre || 'Prospecto'} descubrió su regalo*: ${regalo.nombre}${regalo.codigo ? ` (código ${regalo.codigo})` : ''}` +
+      (esRuleta
+        ? `🎡 *${ch.nombreReal || ch.nombre || 'Prospecto'} giró la ruleta y ganó*: ${regalo.nombre} (código ${regalo.codigo})\nSe le entrega en la cita en su casa, compre o no.`
+        : `🎁 *${ch.nombreReal || ch.nombre || 'Prospecto'} descubrió su regalo*: ${regalo.nombre}${regalo.codigo ? ` (código ${regalo.codigo})` : ''}`) +
+      (codigoNoCoincide ? `\n⚠️ Ese código no corresponde a este número (el suyo es ${esperado}). Revísalo antes de confirmarle el premio.` : '') +
       (usadoPor ? `\n⚠️ Ese código ya lo había usado otro número (${numeroBonito(obtenerChat(usadoPor)?.telefono || digitos(usadoPor))}). Revísalo.` : '') +
       `\n${cita ? '🗓️ Cita: ' + formatoCita(cita) : 'Todavía sin cita'}\n📱 ${numeroBonito(tel(ch, jid))}`,
       { modalidad: cita?.modalidad }).catch(() => {})

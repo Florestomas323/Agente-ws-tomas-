@@ -30,7 +30,7 @@ const INTENCIONES = [
   ['agendar', /\b(citas?|agend\w*|apart\w*|reserv\w*|demo|demostracion\w*|visitas?|reunion|meet|zoom|videollamada|llamad\w*|llamar|presencial|virtual|horarios?|disponib\w*|horas?|dias?|fechas?|cuando|hoy|manana|tarde|noche|mediodia|temprano|semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|confirm\w*|appointment|schedule|available|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|when)\b/],
   ['ubicacion', /\b(vivo|vivimos|ciudad|estado|direccion|calle|avenida|codigo postal|zip|zona|address|live in)\b/],
   ['humano', /\b(humano|persona real|asesor\w*|tomas|gerente|encargad[oa]|supervisor|hablar con alguien|agent|human)\b/],
-  ['regalo', /\b(regalos?|premios?|codigo|sombrero\w*|reclamar|promo\w*|sorteo|gane|ganador\w*|gift|prize)\b/],
+  ['regalo', /\b(regalos?|premios?|codigo|sombrero\w*|reclamar|promo\w*|sorteo|gane|ganador\w*|ruleta|sorpresa|roulette|wheel|surprise|gift|prize)\b/],
   ['numeros', /\d/]
 ]
 

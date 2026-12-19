@@ -14,6 +14,7 @@ import { detectarIdioma, reglaIdioma } from './idioma.js'
 import { reglaDistribuidor, FRASE_DISTRIBUIDOR } from './marca.js'
 import { elegirRuta } from './ruta.js'
 import { idPrivado } from './privado.js'
+import { urlRuleta, enlaceRuleta, codigoRuleta, textoEleccion, telefonoRuleta } from './ruleta.js'
 
 let clienteIA = null
 export function usarClienteIA (c) { clienteIA = c } // para pruebas
@@ -102,6 +103,15 @@ const HERRAMIENTAS = [
     }
   },
   {
+    name: 'guardar_eleccion_regalo',
+    description: 'Guarda cómo quiere el cliente su regalo: "ruleta" (girar la ruleta: su enlace personal sale en un mensaje aparte, justo después del tuyo) o "sorpresa" (premio sorpresa que se le lleva a su casa). Las dos se entregan en la cita en su casa, compre o no. Usa "sin_elegir" si ya le volviste a preguntar una vez y sigue sin elegir, para seguir con la cita sin trabarte. Si cambia de opinión, úsala de nuevo.',
+    input_schema: {
+      type: 'object',
+      properties: { eleccion: { type: 'string', enum: ['ruleta', 'sorpresa', 'sin_elegir'] } },
+      required: ['eleccion']
+    }
+  },
+  {
     name: 'enviar_experiencia',
     description: 'Envía el enlace de la promoción del anuncio (por ejemplo, los sombreros). Solo después de agendar la cita. El enlace sale en un mensaje aparte, justo después del tuyo.',
     input_schema: { type: 'object', properties: {} }
@@ -138,6 +148,30 @@ export function ofertaActiva (chat) {
   const o = ofertaPorId(chat?.oferta)
   if (!o || chat.ofertaNoAplica) return null
   return ofertaValeEn(o, chat.estadoUS) ? o : null
+}
+
+/**
+ * ¿El anuncio trae su propia mecánica con enlace (p. ej. El Sombrero Encantado)? Entonces no se
+ * mezcla con la pregunta ruleta/sorpresa. Si la promoción no aplica donde vive, ya no cuenta.
+ */
+export function mecanicaPropia (chat) {
+  const o = ofertaPorId(chat?.oferta)
+  return Boolean(o?.enlace && !chat.ofertaNoAplica && ofertaValeEn(o, chat.estadoUS))
+}
+
+/** Contexto para Sofía sobre el regalo de bienvenida (ruleta o premio sorpresa) */
+function contextoEleccionRegalo (chat, citas) {
+  const e = chat.eleccionRegalo
+  if (mecanicaPropia(chat)) return ''
+  if (!e) {
+    if (chat.regalo || citas.length) return ''
+    return 'Todavía no sabe cómo quiere su regalo de bienvenida. En cuanto sepas su nombre (antes de pedir su ciudad), pregúntale en UNA frase corta si prefiere girar la ruleta 🎡 o un premio sorpresa que le llevamos a su casa; las dos opciones se entregan en la cita en su casa, compre o no. Cuando elija, usa guardar_eleccion_regalo. Si su respuesta es ambigua, vuelve a preguntar UNA sola vez con una frase corta; si sigue sin elegir, usa guardar_eleccion_regalo con "sin_elegir" y sigue con la cita. No describas ni prometas premios concretos.'
+  }
+  if (e.opcion === 'sorpresa') return 'Eligió el premio sorpresa a domicilio: se lo lleva el ' + FRASE_DISTRIBUIDOR + ' en la cita en su casa, compre o no. No le vuelvas a preguntar por el regalo.'
+  if (e.opcion === 'sin_elegir') return 'No eligió entre la ruleta y el premio sorpresa: no le vuelvas a preguntar; sigue con la cita.'
+  if (chat.ruletaEnviada) return 'Eligió girar la ruleta y ya le enviaste su enlace personal; no lo repitas salvo que te lo pida. Lo que gane se le entrega en la cita en su casa, compre o no.'
+  if (urlRuleta()) return 'Eligió girar la ruleta y su enlace ya está listo: usa guardar_eleccion_regalo con "ruleta" para mandárselo y sigue con la cita.'
+  return 'Eligió girar la ruleta, pero su enlace todavía no está listo: ya le dijiste que se lo envías en cuanto esté. No inventes ningún enlace; sigue con la cita.'
 }
 
 /** Anota un paso del prospecto (se ve en la app y en Royal Sales IA) */
@@ -183,8 +217,11 @@ function sistema (chat, { seguimiento = false } = {}) {
     citas.length ? `Este cliente YA tiene cita: ${citas.map(describir).join('; ')}.` : 'Este cliente todavía no tiene cita.',
     ofertaOriginal && !oferta ? `Llegó por la promoción "${ofertaOriginal.nombre}", pero no aplica donde vive: no la menciones más ni envíes su enlace.` : '',
     oferta && chat.experienciaEnviada ? `Ya le enviaste el enlace de "${oferta.nombre}"; no lo repitas salvo que te lo pida.` : '',
-    chat.regalo ? `Regalo que obtuvo en "${ofertaOriginal?.nombre || 'la promoción'}": ${chat.regalo.nombre}${chat.regalo.codigo ? ' (código ' + chat.regalo.codigo + ')' : ''}.` +
-      (chat.regalo.duplicado ? ' OJO: ese código ya lo había usado otra persona. No confirmes el regalo; dile con amabilidad que el equipo lo revisa y sigue con la cita.' : ' Celébralo en una frase y sigue con la coordinación de su cita. Si es por Meet, el regalo se lo enviamos a su casa después de la videollamada.') : ''
+    chat.regalo ? `Regalo que obtuvo en ${chat.regalo.origen === 'ruleta' ? 'la ruleta' : '"' + (ofertaOriginal?.nombre || 'la promoción') + '"'}: ${chat.regalo.nombre}${chat.regalo.codigo ? ' (código ' + chat.regalo.codigo + ')' : ''}.` +
+      (chat.regalo.duplicado || chat.regalo.codigoNoCoincide
+        ? ` OJO: ${chat.regalo.codigoNoCoincide ? 'ese código no corresponde a su número' : 'ese código ya lo había usado otra persona'}. No confirmes el regalo; dile con amabilidad que el equipo lo revisa y sigue con la cita.`
+        : ` Celébralo en una frase y sigue con la coordinación de su cita.${chat.regalo.origen === 'ruleta' ? ' Su premio se lo entrega el ' + FRASE_DISTRIBUIDOR + ' en la cita en su casa, compre o no.' : ''} Si es por Meet, el regalo se lo enviamos a su casa después de la videollamada.`) : '',
+    contextoEleccionRegalo(chat, citas)
   ].filter(Boolean).join('\n')
 
   const bloqueZonas = listado
@@ -215,7 +252,7 @@ function aMensajes (historial) {
  * Genera la respuesta para un chat.
  * @param {string} chatId
  * @param {{seguimiento?: number}} [opciones] seguimiento: 1 o 2 = mensaje de seguimiento sin herramientas
- * @returns {{texto, cita?, reprogramada?, humano?, ubicacion?, confirmada?, cancelada?, experiencia?, noInteresado?, aceptoDemo?}}
+ * @returns {{texto, cita?, reprogramada?, humano?, ubicacion?, confirmada?, cancelada?, experiencia?, ruleta?, ruletaSinUrl?, eleccionRegalo?, noInteresado?, aceptoDemo?}}
  */
 export async function responder (chatId, opciones = {}) {
   const chat = obtenerChat(chatId)
@@ -313,7 +350,8 @@ export async function resumir (chatId) {
   const datos = [
     chat.ciudad ? `Ubicación: ${chat.ciudad}${chat.estadoUS ? ', ' + chat.estadoUS : ''}${chat.codigoPostal ? ' ' + chat.codigoPostal : ''}` : '',
     citas.length ? `Cita: ${citas.map(c => formatoCita(c) + ' — ' + (c.modalidad === 'meet' ? 'Meet' : 'presencial')).join('; ')}` : 'Sin cita',
-    chat.regalo ? `Regalo: ${chat.regalo.nombre}` : ''
+    chat.regalo ? `Regalo: ${chat.regalo.nombre}` : '',
+    chat.eleccionRegalo ? `Eligió: ${textoEleccion(chat.eleccionRegalo.opcion)}` : ''
   ].filter(Boolean).join('\n')
   const r = await ia().messages.create({
     model: config.modelo,
@@ -332,6 +370,7 @@ function extraCalendario (chat, modalidad) {
   return [
     o ? `Promoción: ${o.nombre}` : '',
     chat.regalo ? `Regalo obtenido: ${chat.regalo.nombre}${chat.regalo.codigo ? ' (' + chat.regalo.codigo + ')' : ''}` : '',
+    chat.eleccionRegalo && !chat.regalo ? `Regalo elegido: ${textoEleccion(chat.eleccionRegalo.opcion)}` : '',
     modalidad === 'meet' ? 'Regalo: se envía a su casa después de la videollamada.' : ''
   ].filter(Boolean).join('\n')
 }
@@ -482,6 +521,36 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     marcarAvance(chat.id, 'cancelada', 'Cita cancelada')
     resultado.cancelada = { ...c, motivo: entrada.motivo || '' }
     return { ok: true, nota: 'Cita cancelada. Despídete con amabilidad y déjale la puerta abierta.' }
+  }
+
+  if (nombre === 'guardar_eleccion_regalo') {
+    if (mecanicaPropia(chat)) return { ok: false, nota: 'Este anuncio tiene su propia promoción con enlace: sigue con esa y no preguntes por la ruleta ni por el premio sorpresa.' }
+    const opcion = ['ruleta', 'sorpresa', 'sin_elegir'].includes(entrada.eleccion) ? entrada.eleccion : ''
+    if (!opcion) return { ok: false, nota: 'eleccion debe ser "ruleta", "sorpresa" o "sin_elegir".' }
+    const anterior = chat.eleccionRegalo?.opcion || ''
+    const cambio = anterior !== opcion
+    if (cambio) {
+      crearOActualizarChat(chat.id, { eleccionRegalo: { opcion, t: Date.now() } })
+      marcarAvance(chat.id, 'eleccion_regalo', 'Regalo elegido: ' + textoEleccion(opcion))
+    }
+    if (opcion === 'sin_elegir') {
+      if (cambio) resultado.eleccionRegalo = { opcion }
+      return { ok: true, nota: 'Listo, no le vuelvas a preguntar por el regalo. Sigue con la cita.' }
+    }
+    if (opcion === 'sorpresa') {
+      if (cambio) resultado.eleccionRegalo = { opcion }
+      return { ok: true, nota: `Confírmale en una frase que su premio sorpresa se lo lleva el ${FRASE_DISTRIBUIDOR} en la cita en su casa, compre o no, y sigue con la cita. No describas el premio.` }
+    }
+    // ruleta
+    if (chat.ruletaEnviada) return { ok: true, yaEnviada: true, nota: 'Ya le enviaste su enlace de la ruleta; no lo repitas salvo que te lo pida. Sigue con la cita.' }
+    const enlace = enlaceRuleta(telefonoRuleta(chat))
+    if (cambio || enlace) resultado.eleccionRegalo = { opcion, codigo: codigoRuleta(telefonoRuleta(chat)) }
+    if (!enlace) {
+      resultado.ruletaSinUrl = true
+      return { ok: true, enlaceListo: false, nota: 'Su enlace de la ruleta todavía no está listo. NO inventes ni escribas ningún enlace: dile en una frase que se lo envías en cuanto esté listo y sigue con la cita.' }
+    }
+    resultado.ruleta = enlace
+    return { ok: true, enlaceListo: true, nota: 'Su enlace personal de la ruleta sale en un mensaje aparte justo después del tuyo: NO lo copies ni escribas ningún enlace. Tu mensaje: una frase corta (que gire la ruleta y que lo que gane se lo entregamos en la cita en su casa) y sigue con la cita.' }
   }
 
   if (nombre === 'enviar_experiencia') {

@@ -20,6 +20,7 @@ import {
 import { claveDeWorkspace, modoMultiTenant, workspacePorId, nombreWorkspace, ruteoEstricto } from './workspace.js'
 import { idPrivado } from './privado.js'
 import { FRASE_DISTRIBUIDOR, sinNombresDistribuidor } from './marca.js'
+import { textoEleccion, codigoRuleta, telefonoRuleta } from './ruleta.js'
 
 const urlBase = () => (process.env.ROYAL_SALES_URL || '').trim().replace(/\/+$/, '')
 const ESPERAS_MIN = [1, 2, 5, 15, 30, 60, 120, 240, 480, 720]
@@ -63,7 +64,10 @@ function respuestasDe (chat, zona) {
     ...(chat.origen ? { origen: chat.origen } : {}),
     ...(oferta ? { promocion: oferta.nombre || oferta.id } : {}),
     ...(chat.avance ? { etapa_sofia: chat.avance } : {}),
-    ...(chat.regalo ? { regalo_obtenido: chat.regalo.nombre + (chat.regalo.codigo ? ` (${chat.regalo.codigo})` : '') } : {})
+    ...(chat.eleccionRegalo ? { eleccion_regalo: textoEleccion(chat.eleccionRegalo.opcion) } : {}),
+    ...(chat.eleccionRegalo?.opcion === 'ruleta' ? { codigo_ruleta: codigoRuleta(telefonoRuleta(chat)) } : {}),
+    ...(chat.regalo ? { regalo_obtenido: chat.regalo.nombre + (chat.regalo.codigo ? ` (${chat.regalo.codigo})` : '') } : {}),
+    ...(chat.regalo?.origen === 'ruleta' ? { premio_ruleta: chat.regalo.nombre, codigo_premio_ruleta: chat.regalo.codigo || '' } : {})
   }
   return Object.fromEntries(Object.entries(r).filter(([, v]) => v).map(([k, v]) => [k, corto(v)]))
 }

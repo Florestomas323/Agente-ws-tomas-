@@ -58,6 +58,7 @@ En console.anthropic.com → **API Keys** → **Create Key**. Cópiala; la usar�
 | `MODELO_IA_SIMPLE` | *(opcional)* modelo para saludos y respuestas simples. Por defecto `claude-haiku-5-5` (Haiku 5.5) |
 | `ENRUTAR_MODELOS` | *(opcional)* `off` para que todo lo conteste `MODELO_IA`, como antes. Por defecto encendido |
 | `ESCRITURA_HUMANA` | *(opcional)* `off` quita las pausas de «escribiendo…» (el indicador se sigue mandando). Por defecto encendido |
+| `RULETA_URL` | *(opcional)* URL base **https** de la ruleta de regalos (también puede ir como `"ruletaUrl"` en los ajustes; la variable manda). El enlace de cada cliente es `<URL>/?c=CODIGO`. Vacía o inválida = Sofía no manda enlace (ver «Regalo: ruleta o premio sorpresa») |
 | `ESCRITURA_BASE_MS` / `ESCRITURA_MS_POR_CARACTER` | *(opcional)* pausa = base + caracteres × ms. Por defecto `1000` y `40` |
 | `ESCRITURA_MIN_MS` / `ESCRITURA_MAX_MS` | *(opcional)* límites de esa pausa. Por defecto `1500` y `8000` |
 | `ESCRITURA_VARIACION` | *(opcional)* variación al azar (0,2 = ±20 %). Por defecto `0.2` |
@@ -172,6 +173,13 @@ Antes de cada respuesta, `ruta.js` mira **solo ese chat** (los mensajes sin cont
 
 Haiku recibe las mismas instrucciones y herramientas del workspace del chat, pero no ejecuta ninguna: si quiere usar una (ubicación, horarios, cita…), si falla o no termina con un texto, se descarta su intento sin enviar nada y contesta Sonnet. Los seguimientos y el resumen para Tomás siguen con Sonnet. Las notas de voz se transcriben igual que siempre (OpenAI) y el texto transcrito pasa por las mismas reglas. En los logs queda una línea `[RUTA-IA]` con el chat abreviado, el modelo y el motivo (nunca el texto del cliente).
 
+## Regalo: ruleta o premio sorpresa
+En **todas las campañas**, cuando llega un prospecto nuevo, Sofía le pregunta (en cuanto sabe su nombre) cómo quiere su regalo: **girar la ruleta** o un **premio sorpresa que se le lleva a su casa**. Los dos se entregan en la cita en su casa, compre o no. Si la respuesta es ambigua, vuelve a preguntar una sola vez; si sigue sin elegir, lo anota como «No eligió» y sigue con la cita. Si el anuncio tiene su propia promoción con enlace (por ejemplo, El Sombrero Encantado), no hace esta pregunta.
+
+- **Ruleta:** cada cliente tiene un código de 6 caracteres que sale de su número (sin 0/O ni 1/I/L, siempre el mismo) y su enlace `<RULETA_URL>/?c=CODIGO` sale en una burbuja aparte. La URL base está en un solo lugar: la variable `RULETA_URL` o `"ruletaUrl"` en los ajustes. **Hoy está vacía a propósito** (el dominio todavía no existe): sin una URL https válida, Sofía no manda ni inventa ningún enlace. Anota la elección, le dice al cliente que se lo envía en cuanto esté listo, sigue con la cita y te avisa una vez por cliente, con su código. En cuanto haya URL, en su siguiente respuesta Sofía le manda el enlace.
+- **Regreso de la ruleta:** el mensaje «Hola, participé en la ruleta y gané: PREMIO (código CODIGO)» (o en inglés, «Hi, I played the roulette and won: PRIZE (code CODE)») se reconoce en cualquier campaña. Se guardan el premio y el código, se avisa al grupo del workspace y se mandan a Royal Sales IA (`premio_ruleta`, `codigo_premio_ruleta`, `gift`). Si el código no es el de ese número, o ya lo usó otro número, el aviso lo marca para revisarlo y Sofía no confirma el premio.
+- **Dónde se ve la elección:** en el aviso al grupo cuando elige (y después en los avisos de cita y de «pasar a una persona»), en la ficha de Royal Sales IA (`eleccion_regalo`, `codigo_ruleta`), en el evento de Calendar y en la app.
+
 ## Cómo «escribe» Sofía
 Antes de **cada** mensaje al cliente (respuesta, cada burbuja, enlace de la promoción, recordatorio y seguimientos), Sofía muestra «escribiendo…», espera según el largo del texto y lo envía. Entre un mensaje y el siguiente, el indicador se apaga un instante y vuelve a aparecer:
 
@@ -200,6 +208,7 @@ La pausa es `1000 ms + 40 ms por carácter`, ±20 % al azar, entre 1,5 s y 8 s. 
 | `crm.js` | Mantiene al día el CRM de cada zona (con reintentos) |
 | `audio.js` | Transcribe las notas de voz (OpenAI) |
 | `escritura.js` | «Escribiendo…» y pausas antes de cada mensaje al cliente |
+| `ruleta.js` | Regalo de bienvenida: código personal, URL de la ruleta y lectura del mensaje con el que el cliente vuelve |
 | `ruta.js` | Elige el modelo de cada respuesta (Haiku o Sonnet) con reglas fijas, sin llamar a la IA |
 | `panel.js` | Servidor de la app y sus datos |
 | `app.html` | La app (pantallas Hoy, Chats, Citas, Ajustes) |
