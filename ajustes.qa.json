@@ -270,7 +270,50 @@
   "anunciosPorWorkspace": {
     "120250298843000757": "apc",
     "120250298843010757": "apc",
-    "120250298855290757": "apc"
+    "120250298855290757": "apc",
+    "120250316221140757": "apc",
+    "120250315945700757": "apc",
+    "120250315945690757": "apc",
+    "120250315945680757": "apc",
+    "120248891900660757": "apc",
+    "120249494454050757": "apc",
+    "120249494814480757": "apc",
+    "120249494759320757": "apc",
+    "120248891469470757": "apc",
+    "120249343152310757": "apc",
+    "120249343283220757": "apc",
+    "120249041424480757": "apc",
+    "120249041424490757": "apc",
+    "120248890359490757": "apc",
+    "120248890493410757": "apc",
+    "120248890493400757": "apc",
+    "120249349111800757": "apc",
+    "120249041557110757": "apc",
+    "120249041557140757": "apc",
+    "120249041557120757": "apc",
+    "120248846841980757": "apc",
+    "120248846073890757": "apc",
+    "120248846841990757": "apc",
+    "120250171749880578": "qa-alpha",
+    "120250171735930578": "qa-alpha",
+    "120250171747990578": "qa-alpha",
+    "120250171735940578": "qa-alpha",
+    "120250191035070578": "qa-alpha"
   },
-  "_anunciosPorWorkspace": "Id del anuncio de Meta → workspace. Es la fuente más fuerte: gana a las palabras del anuncio y nunca la cambia el cliente. Los tres son los anuncios GA-A, GA-B y GA-C de la campaña Georgia de la cuenta APC (2026-12-19)."
+  "_cuentasMeta": "Respaldo para anuncios que aún no están en anunciosPorWorkspace: el referral de WhatsApp solo trae el id del anuncio, y en Meta los ids de los objetos de una misma cuenta terminan en los mismos dígitos (todos los de APC en 0757, todos los de Impact en 0578, revisado el 2026-12-20). Si Meta cambiara ese patrón, la lista de arriba sigue mandando.",
+  "cuentasMeta": [
+    {
+      "cuenta": "1409761664583389",
+      "nombre": "APC",
+      "workspace": "apc",
+      "sufijoId": "0757"
+    },
+    {
+      "cuenta": "1020906603220091",
+      "nombre": "Impact",
+      "workspace": "qa-alpha",
+      "sufijoId": "0578"
+    }
+  ],
+  "_anunciosPorWorkspace": "Id del anuncio de Meta → workspace. Es la fuente más fuerte: gana a la cuenta, a las palabras del anuncio y nunca la cambia el cliente. Regla de Tomas (2026-12-20): todo anuncio de la cuenta APC (1409761664583389) va al workspace apc y todo anuncio de la cuenta Impact (1020906603220091) va a qa-alpha (Impact), sin importar qué número atienda el chat. Lista: todos los anuncios de las dos cuentas al 2026-12-20 (los tres primeros son los GA-A/B/C originales del 19-dic, ya reemplazados en Meta). Un anuncio nuevo se agrega aquí; mientras no esté, decide cuentasMeta."
 }

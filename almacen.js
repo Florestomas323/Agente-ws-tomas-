@@ -294,6 +294,41 @@ export function migrarWorkspaces (resolver) {
   return { chats, items }
 }
 
+/**
+ * Corrección única del workspace de chats que quedaron en la cuenta equivocada (encargo de Tomas
+ * 2026-12-20: el anuncio era de la cuenta de APC y el chat cayó en Impact por defecto).
+ * `resolver(chat)` → { workspaceId, fuente, zona } | null (workspace.js: correccionPorCuenta).
+ * Es la ÚNICA otra vía que escribe el workspace, y solo con una fuente "correccion:*", que ya no
+ * se vuelve a corregir. Se conserva el rastro (workspaceAnterior, crmAnterior) y la auditoría.
+ * El prospecto de la cuenta anterior NO se toca ni se le vuelve a mandar nada (no se restaura si
+ * lo mandan a la papelera); el chat se vuelve a registrar en su workspace con los mismos datos.
+ * @returns {string[]} ids de los chats corregidos
+ */
+export function corregirWorkspaces (resolver) {
+  const corregidos = []
+  for (const chat of Object.values(datos.chats)) {
+    const r = resolver(chat)
+    if (!r?.workspaceId || r.workspaceId === chat.workspaceId || !String(r.fuente || '').startsWith('correccion:')) continue
+    const anterior = chat.workspaceId
+    chat.workspaceAnterior = { workspaceId: anterior, fuente: chat.workspaceFuente || '', crm: chat.crm || null, hasta: Date.now() }
+    chat.workspaceId = r.workspaceId
+    chat.workspaceFuente = String(r.fuente)
+    chat.workspaceFijadoEn = Date.now()
+    chat.crm = null // el prospectId era de la otra cuenta: no vale en esta
+    if (r.zona !== undefined) chat.zona = r.zona || null
+    // lo pendiente de este chat sale ya hacia su workspace (su prospecto se crea primero)
+    for (const item of datos.crmCola) if (item.chatId === chat.id) item.workspaceId = r.workspaceId
+    // y primero se da de alta en su workspace, con los mismos datos del chat (externalId wa:<chat>)
+    datos.crmCola = datos.crmCola.filter(i => !(i.chatId === chat.id && i.tipo === 'lead' && !i.intentos))
+    datos.crmCola.unshift(nuevoItem({ tipo: 'lead', chatId: chat.id, workspaceId: r.workspaceId }))
+    for (const cita of datos.citas) if (cita.chatId === chat.id && cita.workspaceId === anterior) cita.workspaceId = r.workspaceId
+    registrarAuditoria('sistema', 'workspace_corregido', { chatId: chat.id, anterior, workspaceId: r.workspaceId, fuente: chat.workspaceFuente })
+    corregidos.push(chat.id)
+  }
+  if (corregidos.length) guardar()
+  return corregidos
+}
+
 /** Solo para pruebas */
 export function _reiniciarParaPruebas () {
   eliminados.clear()

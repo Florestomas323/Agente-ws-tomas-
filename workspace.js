@@ -4,6 +4,7 @@
 // confiable, y nunca cambia después. Ni la zona geográfica, ni lo que escribe el cliente, ni lo
 // que decide la IA pueden moverlo. Fuentes confiables, en este orden:
 //   1. ajustes.anunciosPorWorkspace[idDelAnuncio]   (mapa explícito del dueño)
+//   1b. la cuenta publicitaria del anuncio (ajustes.cuentasMeta, por el sufijo del id)
 //   2. las palabrasAnuncio de una zona, buscadas SOLO en los datos del anuncio que llegan de Meta
 //      (título, cuerpo, enlace), nunca en el mensaje del cliente
 //   3. ajustes.workspacePorDefecto (o crmClaveVariableSinZona en la configuración antigua)
@@ -18,7 +19,7 @@
 // workspace; crmClaveVariableSinZona es el de por defecto. Sigue funcionando, pero sin
 // royalWorkspaceId no se puede pedir a Royal Sales IA que confirme el workspace de la clave.
 import { ajustes } from './config.js'
-import { listaZonas, zonaDesdeAnuncio } from './zonas.js'
+import { listaZonas, zonaDesdeAnuncio, zonaDesdeUbicacion } from './zonas.js'
 
 const texto = (v) => String(v ?? '').trim()
 
@@ -86,16 +87,71 @@ export function zonasDelWorkspace (workspaceId) {
 }
 
 /**
+ * Cuentas publicitarias de Meta → workspace (ajustes.cuentasMeta). Cada entrada:
+ *   { "cuenta": "<id de la cuenta>", "workspace": "<id del workspace>", "sufijoId": "<últimos dígitos>" }
+ * El referral de WhatsApp (clic a WhatsApp) trae solo el id del anuncio, nunca la cuenta ni la
+ * campaña. Los ids que Meta da a los objetos de una misma cuenta terminan en los mismos dígitos
+ * (visto en todos los anuncios y campañas de las cuentas Impact y APC, 2026-12-20): ese sufijo es
+ * el respaldo para un anuncio NUEVO que todavía no está en anunciosPorWorkspace. Un sufijo que
+ * coincide con dos cuentas no decide nada.
+ */
+export function listaCuentasMeta () {
+  if (!Array.isArray(ajustes.cuentasMeta)) return []
+  return ajustes.cuentasMeta
+    .filter(c => c && texto(c.workspace))
+    .map(c => ({ cuenta: texto(c.cuenta), workspace: texto(c.workspace), sufijoId: texto(c.sufijoId).replace(/\D/g, '') }))
+}
+
+/**
+ * Workspace del anuncio por su id: 1) anunciosPorWorkspace (lista explícita, la más fuerte);
+ * 2) la cuenta publicitaria a la que pertenece (cuentasMeta). null si no se sabe.
+ * @returns {{workspaceId: string, fuente: string} | null}
+ */
+export function workspaceDeAnuncioId (anuncioId) {
+  const id = texto(anuncioId)
+  if (!/^\d{6,}$/.test(id)) return null
+  const mapa = ajustes.anunciosPorWorkspace && typeof ajustes.anunciosPorWorkspace === 'object' ? ajustes.anunciosPorWorkspace : {}
+  if (Object.hasOwn(mapa, id) && workspacePorId(texto(mapa[id]))) return { workspaceId: texto(mapa[id]), fuente: 'anuncio_id' }
+  const candidatas = listaCuentasMeta().filter(c => c.sufijoId.length >= 3 && id.endsWith(c.sufijoId) && workspacePorId(c.workspace))
+  const workspaces = new Set(candidatas.map(c => c.workspace))
+  if (workspaces.size === 1) return { workspaceId: candidatas[0].workspace, fuente: 'anuncio_cuenta:' + candidatas[0].cuenta }
+  return null
+}
+
+/** Fuentes que solo fueron una suposición (no el anuncio ni el dueño): se pueden corregir por la cuenta del anuncio */
+const FUENTE_DEBIL = /^(defecto|sin_resolver|unico|anuncio_zona:.*|migracion:defecto|migracion:zona)?$/
+
+/**
+ * Corrección por la cuenta del anuncio (encargo de Tomas 2026-12-20): un chat que vino de un
+ * anuncio cuya cuenta es de OTRO workspace, y cuyo workspace solo salió por defecto o por las
+ * palabras del anuncio, pertenece al workspace de esa cuenta. Nunca corrige lo que fijó el mapa
+ * explícito, el dueño o una corrección anterior, ni chats sin anuncio.
+ * @returns {{workspaceId: string, fuente: string, zona: string|null} | null}
+ */
+export function correccionPorCuenta (chat) {
+  if (!chat?.workspaceId || !chat.anuncioId) return null
+  if (!FUENTE_DEBIL.test(texto(chat.workspaceFuente))) return null
+  const r = workspaceDeAnuncioId(chat.anuncioId)
+  if (!r || r.workspaceId === chat.workspaceId) return null
+  // la zona del chat solo se conserva si es del workspace nuevo; si no, se busca por su ubicación
+  const zonaActual = listaZonas().find(z => z.id === chat.zona) || null
+  let zona = zonaActual && workspaceDeZona(zonaActual) === r.workspaceId ? zonaActual.id : null
+  if (!zona) {
+    const porUbicacion = zonaDesdeUbicacion(chat.ciudad || '', chat.estadoUS || '')
+    if (porUbicacion && workspaceDeZona(porUbicacion) === r.workspaceId) zona = porUbicacion.id
+  }
+  return { workspaceId: r.workspaceId, fuente: 'correccion:' + r.fuente, zona }
+}
+
+/**
  * Workspace inicial de un chat nuevo. SOLO mira datos del anuncio (que vienen de Meta) y la
  * configuración del dueño. El primer mensaje del cliente no se pasa a esta función a propósito.
  * @param {{esAnuncio?: boolean, id?: string, titulo?: string, url?: string, texto?: string}} anuncio
  * @returns {{workspaceId: string, fuente: string}}
  */
 export function resolverWorkspaceInicial (anuncio = {}) {
-  const mapa = ajustes.anunciosPorWorkspace && typeof ajustes.anunciosPorWorkspace === 'object' ? ajustes.anunciosPorWorkspace : {}
-  if (anuncio.esAnuncio && anuncio.id && workspacePorId(texto(mapa[anuncio.id]))) {
-    return { workspaceId: texto(mapa[anuncio.id]), fuente: 'anuncio_id' }
-  }
+  const porCuenta = anuncio.esAnuncio ? workspaceDeAnuncioId(anuncio.id) : null
+  if (porCuenta) return porCuenta
   if (anuncio.esAnuncio) {
     const z = zonaDesdeAnuncio(anuncio.texto || '')
     const ws = workspaceDeZona(z)
@@ -144,6 +200,15 @@ export function revisarConfiguracionWorkspaces () {
   }
   if (Array.isArray(ajustes.workspaces) && ajustes.workspacePorDefecto && !ids.has(texto(ajustes.workspacePorDefecto))) {
     problemas.push(`workspacePorDefecto "${ajustes.workspacePorDefecto}" no existe`)
+  }
+  for (const c of listaCuentasMeta()) {
+    if (!ids.has(c.workspace)) problemas.push(`cuenta Meta "${c.cuenta}" apunta a un workspace que no existe ("${c.workspace}")`)
+    if (c.sufijoId.length < 3) problemas.push(`cuenta Meta "${c.cuenta}" sin sufijoId válido (mínimo 3 dígitos)`)
+  }
+  const mapa = ajustes.anunciosPorWorkspace && typeof ajustes.anunciosPorWorkspace === 'object' ? ajustes.anunciosPorWorkspace : {}
+  for (const [anuncio, w] of Object.entries(mapa)) {
+    if (anuncio.startsWith('_')) continue
+    if (!ids.has(texto(w))) problemas.push(`anuncio ${anuncio} apunta a un workspace que no existe ("${w}")`)
   }
   if (process.env.CRM_CLAVE) problemas.push('CRM_CLAVE está definida pero se ignora en modo multi-tenant')
   return problemas

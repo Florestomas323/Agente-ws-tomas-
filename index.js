@@ -1,9 +1,9 @@
 // Punto de entrada: arranca el panel web y la conexión con WhatsApp.
 import { config, archivoAjustes } from './config.js'
-import { guardarYa, migrarWorkspaces } from './almacen.js'
+import { guardarYa, migrarWorkspaces, corregirWorkspaces } from './almacen.js'
 import { iniciarPanel } from './panel.js'
 import { iniciarWhatsApp } from './whatsapp.js'
-import { modoMultiTenant, listaWorkspaces, revisarConfiguracionWorkspaces, resolverWorkspaceMigracion, workspacePorDefecto, revisarEntorno, ruteoEstricto } from './workspace.js'
+import { modoMultiTenant, listaWorkspaces, revisarConfiguracionWorkspaces, resolverWorkspaceMigracion, correccionPorCuenta, workspacePorDefecto, revisarEntorno, ruteoEstricto } from './workspace.js'
 import { revisarUsuariosPanel, purgarSesiones } from './sesiones.js'
 
 const faltan = []
@@ -26,6 +26,10 @@ console.log(`Entorno: ${entorno.entorno}${ruteoEstricto() ? ' · ruteo estricto'
 for (const p of [...revisarConfiguracionWorkspaces(), ...revisarUsuariosPanel()]) console.warn('⚠️ Configuración:', p)
 const migrados = migrarWorkspaces(resolverWorkspaceMigracion)
 if (migrados.chats || migrados.items) console.log(`Migración de workspaces: ${migrados.chats} chats, ${migrados.items} envíos`)
+// chats que cayeron en otra empresa aunque su anuncio es de la cuenta publicitaria de este workspace:
+// pasan a su workspace y se registran ahí con los mismos datos (etapa, código, anuncio)
+const corregidos = corregirWorkspaces(correccionPorCuenta)
+if (corregidos.length) console.log(`Corrección por cuenta del anuncio: ${corregidos.length} chats pasaron a su workspace`)
 purgarSesiones()
 setInterval(() => purgarSesiones(), 3600_000).unref()
 
