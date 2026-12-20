@@ -182,15 +182,16 @@ Si el prospecto deja de contestar a mitad del flujo (Sofía fue la última en es
 
 Cada marca se envía una sola vez (`seguimiento.h` guarda la última enviada). Si varias marcas ya vencieron (por ejemplo, el servicio estuvo apagado), sale una sola. Si contesta, la cuenta vuelve a empezar desde su nuevo mensaje. No hay seguimiento si ya tiene una cita (o la canceló), si dijo que no le interesa o si lo atiende una persona. En los logs queda `[SEGUIMIENTO] <chat abreviado> n=<n> marca=<h>h …`.
 
-## Avisos al grupo de WhatsApp: en cuanto hay dirección y fecha y hora
-Regla de Tomás del 2026-12-20. El grupo del workspace (`avisarGrupo` de la zona) recibe el aviso **en cuanto Sofía agenda**. La única condición vive en `faltaParaAvisoGrupo()` (`manejador.js`) y se revisa justo antes de avisar. La cita tiene que ser **presencial y agendada**, con:
+## Avisos al grupo de WhatsApp: solo con la cita completa
+Decisión de Tomas del 2026-12-20. **La cita** se agenda (Calendar y Royal Sales IA) en cuanto Sofía tiene dirección completa y fecha y hora, sin esperar a la pareja. **El aviso al grupo** del workspace (`avisarGrupo` de la zona) espera la información completa. La única condición vive en `faltaParaAvisoGrupo()` (`manejador.js`). La cita tiene que ser **presencial y agendada**, con:
 - nombre;
 - teléfono;
 - ciudad o código postal;
 - dirección completa;
-- fecha y hora.
+- fecha y hora;
+- el regalo elegido (premio de la ruleta o del juego, o el premio sorpresa).
 
-Con eso **basta**. No se espera la respuesta de la pareja, ni el regalo, ni ningún otro dato. Si todavía no hay regalo, el aviso dice «🎁 Su regalo: por definir».
+La respuesta de la pareja no frena el aviso. Si al agendar todavía falta el regalo (por ejemplo, eligió la ruleta y aún no gira), el aviso sale una sola vez cuando llega el premio.
 - **Datos que llegan después** (la respuesta de la pareja, el premio de la ruleta, otro dato): se reenvía al grupo «🔄 *Cita actualizada* (llegó información nueva)» con todo completo. El registro de Royal Sales IA se edita con el mismo `externalId`, sin duplicar el prospecto. La cita tampoco se vuelve a crear: el evento `appointment_scheduled` sale una sola vez.
 - **Cómo sabe que hay datos nuevos:** se guarda el texto del aviso en `avisoGrupoTexto` y se compara después de cada respuesta. Si no hay nada nuevo, no se reenvía.
 - **La respuesta de la pareja** queda en el aviso («👫 Pareja en la cita: sí estará / no estará / no contestó») y en la ficha (`pareja_en_cita`).

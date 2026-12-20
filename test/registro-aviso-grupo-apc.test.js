@@ -169,15 +169,16 @@ test('P12 APC (servicio royal-cita-ia-apc): con dirección + fecha y hora se avi
     await vaciarCrm()
   }
   m.asegurarWorkspace(JID) // como al llegar su primer mensaje: el chat queda en el workspace de APC
-  // eleccionRegalo sin elegir: el regalo ya no frena el aviso
-  almacen.crearOActualizarChat(JID, { eleccionRegalo: { opcion: 'sin_elegir', t: Date.now() } })
+  // ya eligió su regalo (premio sorpresa): con dirección + fecha y hora la cita está completa
+  almacen.crearOActualizarChat(JID, { eleccionRegalo: { opcion: 'sorpresa', t: Date.now() } })
   await turno('El primero, 5 Calle Dos, Norcross GA 30071', [
     herramienta('agendar_cita', { modalidad: 'presencial', nombre: 'Rosa Prueba', inicio: libre.sugerencias[0].inicio, direccion: '5 Calle Dos, Norcross GA 30071', ciudad: 'Norcross' }),
     textoIA('¡Listo, quedó tu cita! ¿Tu esposo podrá estar presente en la cita? 😊')
   ])
   const grupo = () => avisos.filter(a => a.grupos.includes('apc Millenium group'))
   assert.equal(grupo().length, 1, 'aviso al grupo en cuanto agenda')
-  assert.match(grupo()[0].texto, /Su regalo: por definir/)
+  assert.match(grupo()[0].texto, /Su regalo: /)
+  assert.doesNotMatch(grupo()[0].texto, /por definir/)
   await turno('No, él no va a poder', [textoIA('¿Seguro? Lo ideal es que estén los dos.')])
   assert.match(enviados.at(-1), /^No pasa nada 😊 Nos vemos el /)
   assert.equal(grupo().length, 2)

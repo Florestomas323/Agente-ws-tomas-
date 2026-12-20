@@ -177,17 +177,22 @@ test('A03 (2) APC: si dice que SÍ estará, sigue el flujo normal y el aviso se 
   assert.equal(leads(llamadas, jid).at(-1).body.answers.pareja_en_cita, 'Sí estará')
 })
 
-test('A04 (2) Impact: otro dato posterior (el premio de la ruleta) también actualiza el aviso, una sola vez', async () => {
+test('A04 (2) Impact: sin regalo la cita SÍ se agenda en el CRM, pero el aviso al grupo espera; al llegar el premio sale UNA vez (decisión de Tomas 2026-12-20)', async () => {
   ajustes.ruletaUrl = ''
   const tel = '15550919004'
-  const { jid, m, salida, grupo } = await agendaConDireccion(IMPACT, tel, { regalo: { opcion: 'ruleta', t: Date.now() } })
-  assert.match(alGrupo(salida, grupo)[0].texto, /Su regalo: por definir/, 'sin premio todavía: se avisa igual')
+  const { jid, m, salida, llamadas, grupo } = await agendaConDireccion(IMPACT, tel, { regalo: { opcion: 'ruleta', t: Date.now() } })
+  assert.equal(almacen.listarCitas().filter(c => c.chatId === jid).length, 1, 'la cita quedó agendada')
+  assert.equal(estados(llamadas, 'appointment_scheduled').length, 1, 'y está en Royal Sales IA')
+  assert.equal(alGrupo(salida, grupo).length, 0, 'sin regalo todavía: nada al grupo')
   const ruleta = await import('../ruleta.js')
   await turno(m, jid, `Hola, participé en la ruleta y gané: Licuadora (código ${ruleta.codigoRuleta(tel)}).`, [textoIA('¡Felicidades! Te lo llevamos en tu cita.')])
   const avisos = alGrupo(salida, grupo)
-  assert.equal(avisos.length, 2)
-  assert.match(avisos[1].texto, /Cita actualizada/)
-  assert.match(avisos[1].texto, /Su regalo: Licuadora/)
+  assert.equal(avisos.length, 1, 'con el regalo la cita está completa: un aviso')
+  assert.match(avisos[0].texto, /Su regalo: Licuadora/)
+  assert.doesNotMatch(avisos[0].texto, /por definir/)
+  await turno(m, jid, 'Gracias', [textoIA('¡A ti!')])
+  assert.equal(alGrupo(salida, grupo).length, 1, 'sin datos nuevos no se repite')
+  assert.equal(estados(llamadas, 'appointment_scheduled').length, 1, 'la cita no se duplica')
 })
 
 test('A05 (3) Impact: la pareja no contesta → la cita ya estaba avisada; a las 2 h sale el cierre y el aviso se actualiza con «no contestó»', async () => {

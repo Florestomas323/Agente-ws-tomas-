@@ -187,10 +187,12 @@ export function regaloDeCita (chat) {
 }
 
 /**
- * ÚNICA condición para avisar al grupo de WhatsApp: una cita presencial agendada con nombre,
- * teléfono, ciudad o código postal, dirección completa y fecha y hora. Con eso BASTA (regla de
- * Tomás del 2026-12-20): no se espera la respuesta de la pareja ni el regalo ni ningún otro dato;
- * lo que llegue después actualiza el aviso (actualizarAvisoGrupo). Devuelve lo que falta ([] = se avisa).
+ * ÚNICA condición para avisar al grupo de WhatsApp: una cita presencial agendada con TODA la
+ * información: nombre, teléfono, ciudad o código postal, dirección completa, fecha y hora y el
+ * regalo elegido (decisión de Tomas, 2026-12-20). La cita en el CRM se agenda antes, con dirección
+ * y fecha y hora; lo que espera la información completa es solo este aviso. La respuesta de la
+ * pareja no lo frena; lo que llegue después actualiza el aviso (actualizarAvisoGrupo).
+ * Devuelve lo que falta ([] = se avisa).
  */
 export function faltaParaAvisoGrupo (cita, chat) {
   const falta = []
@@ -201,6 +203,9 @@ export function faltaParaAvisoGrupo (cita, chat) {
   if (!(cita.ciudad || cita.codigoPostal || chat?.ciudad || chat?.codigoPostal)) falta.push('ciudad o código postal')
   if (!String(cita.direccion || '').trim()) falta.push('dirección')
   if (!cita.inicio || !DateTime.fromISO(cita.inicio).isValid) falta.push('fecha y hora')
+  // decisión de Tomas (2026-12-20): el aviso al grupo espera la información COMPLETA, regalo
+  // incluido (la cita en el CRM no lo espera); la respuesta de la pareja no lo frena
+  if (!regaloDeCita(chat)) falta.push('regalo')
   return falta
 }
 
@@ -297,7 +302,7 @@ export function crearManejador (io) {
     `${c.nombre || ch.nombreReal}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
     `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` +
     `\n📱 ${numeroBonito(c.telefono || tel(ch, jid))}` + (c.notas ? `\n📝 ${c.notas}` : '') +
-    `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + `\n🎁 Su regalo: ${regaloDeCita(ch) || 'por definir'}` + etiquetaRegalo(ch) +
+    `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + `\n🎁 Su regalo: ${regaloDeCita(ch)}` + etiquetaRegalo(ch) +
     (textoPareja(ch) ? `\n👫 Pareja en la cita: ${textoPareja(ch)}` : '') + (ch.anuncio ? `\n📢 ${ch.anuncio}` : '')
   const textoCitaLista = (c, ch, jid, encabezado = '🗓️ *Nueva cita agendada*') => `${encabezado}\n${cuerpoCita(c, ch, jid)}`
 
