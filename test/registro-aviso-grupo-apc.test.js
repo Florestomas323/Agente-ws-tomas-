@@ -122,3 +122,32 @@ test('P10 APC (servicio royal-cita-ia-apc): mala experiencia anterior → no se 
   assert.deepEqual(enviados, [respuesta])
   assert.ok(!/Carlos|Aguirre|APC|Millenium/i.test(enviados[0]))
 })
+
+test('P11 APC (servicio royal-cita-ia-apc): no contesta si su pareja podrá estar → a las 2 h sale el cierre con el día y la hora de su cita, una sola vez', async () => {
+  const { DateTime, Settings } = await import('luxon')
+  const pareja = await import('../pareja.js')
+  almacen._reiniciarParaPruebas()
+  const JID = '15550909011@s.whatsapp.net'
+  fetchFalso()
+  const enviados = []
+  const m = crearManejador({ enviarTexto: async (j, t) => { enviados.push(t) }, escribiendo: async () => {}, dormir: async () => {}, avisar: async () => {}, esIdDelBot: () => false, esChatPropio: () => false, conectado: () => true })
+  almacen.crearOActualizarChat(JID, { estado: 'prospecto', telefono: '15550909011', nombreReal: 'Rosa Prueba', zona: 'georgia', ciudad: 'Norcross', estadoUS: 'GA', codigoPostal: '30071', eleccionRegalo: { opcion: 'sorpresa', t: Date.now() } })
+  const tz = 'America/New_York'
+  const inicio = DateTime.now().setZone(tz).plus({ days: 7 }).set({ weekday: 1, hour: 18, minute: 0, second: 0, millisecond: 0 })
+  const cita = { id: 'cP11', chatId: JID, telefono: '15550909011', nombre: 'Rosa Prueba', ciudad: 'Norcross', direccion: '12 Calle Ficticia, Norcross, GA 30071', modalidad: 'presencial', inicio: inicio.toISO(), fin: inicio.plus({ minutes: 40 }).toISO(), zona: 'georgia', zonaHoraria: tz, tzCliente: tz, estado: 'agendada', creada: Date.now(), recordatorio: null, confirmacion: null }
+  almacen.agregarCita(cita)
+  const t = Date.now() - 2.5 * 3600_000
+  almacen.agregarAlHistorial(JID, 'cliente', '12 Calle Ficticia, Norcross, GA 30071', t - 60_000)
+  almacen.agregarAlHistorial(JID, 'bot', '¿Tu esposo podrá estar presente en la cita? 😊', t)
+  iaFalsa([textoIA('no debería usarse')])
+  const doce = DateTime.now().setZone(tz).set({ hour: 12, minute: 0 }).toMillis()
+  Settings.now = () => doce
+  try {
+    await m.revisarSeguimientos()
+    await m.revisarSeguimientos()
+  } finally {
+    Settings.now = () => Date.now()
+  }
+  assert.deepEqual(enviados, [pareja.textoCierrePareja(cita, 'es')])
+  assert.match(enviados[0], /^No pasa nada 😊 Nos vemos el lunes \d+ de \w+ a las 6:00 p\. m\./)
+})

@@ -5,6 +5,7 @@
 // Es una función pura sobre el chat de UN cliente: no guarda estado ni mezcla tenants.
 
 import { objecionMalaExperiencia } from './objeciones.js'
+import { respuestaPareja } from './pareja.js'
 
 /** Prefijo con el que manejador.js guarda una nota de voz ya transcrita (Whisper/OpenAI) */
 export const PREFIJO_VOZ = '[Nota de voz del cliente, transcrita]:'
@@ -106,6 +107,8 @@ export function clasificarRuta ({ historial = [], citas = [], aceptoDemo = false
 
   // 1) intención que necesita a Sonnet (precio, objeción, agendar, cambios, quejas…)
   if (objecionMalaExperiencia(partes.join(' '))) return sonnet('mala_experiencia', audio)
+  // contestó (o no) la pregunta de la pareja con un «no», un «ok» u otra cosa: puede tocar agendar y cerrar
+  if (['no', 'sin_respuesta', 'otro'].includes(respuestaPareja(historial))) return sonnet('respuesta_pareja', audio)
   for (const [motivo, re] of INTENCIONES) if (re.test(sinCortesia)) return sonnet(motivo, audio)
 
   // 2) contexto: negociación de cita abierta → ni un «sí» corto baja a Haiku

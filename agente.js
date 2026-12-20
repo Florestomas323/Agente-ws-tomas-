@@ -14,6 +14,7 @@ import { detectarIdioma, reglaIdioma } from './idioma.js'
 import { reglaDistribuidor, FRASE_DISTRIBUIDOR } from './marca.js'
 import { elegirRuta } from './ruta.js'
 import { notaMalaExperiencia, primeraMalaExperiencia } from './objeciones.js'
+import { notaPareja, NOTA_CIERRE_SILENCIO } from './pareja.js'
 import { idPrivado } from './privado.js'
 import { urlRuleta, enlaceRuleta, codigoRuleta, textoEleccion, telefonoRuleta } from './ruleta.js'
 
@@ -350,7 +351,8 @@ function sistema (chat, { seguimiento = false } = {}) {
         ? ` OJO: ${chat.regalo.codigoNoCoincide ? 'ese código no corresponde a su número' : 'ese código ya lo había usado otra persona'}. No confirmes el regalo; dile con amabilidad que el equipo lo revisa y sigue con la cita.`
         : chat.regalo.origen === 'ruleta' ? ' ' + instruccionRegresoRuleta(chat, citas) : ' Celébralo en una frase y sigue con la coordinación de su cita. Si es por Meet, el regalo se lo enviamos a su casa después de la videollamada.') : '',
     contextoEleccionRegalo(chat, citas),
-    notaMalaExperiencia(chat.historial || [])
+    notaMalaExperiencia(chat.historial || []),
+    notaPareja(chat.historial || [], { tieneCita: citas.length > 0, cerrado: Boolean(chat.cierrePareja?.enviado) })
   ].filter(Boolean).join('\n')
 
   const bloqueZonas = listado
@@ -380,7 +382,8 @@ function aMensajes (historial) {
 /**
  * Genera la respuesta para un chat.
  * @param {string} chatId
- * @param {{seguimiento?: number}} [opciones] seguimiento: 1 o 2 = mensaje de seguimiento sin herramientas
+ * @param {{seguimiento?: number, cierrePareja?: boolean}} [opciones] seguimiento: 1 o 2 = mensaje de seguimiento sin herramientas;
+ *   cierrePareja: no contestó lo de la pareja y su cita aún no estaba agendada (con herramientas)
  * @returns {{texto, cita?, reprogramada?, humano?, ubicacion?, confirmada?, cancelada?, experiencia?, ruleta?, ruletaSinUrl?, eleccionRegalo?, noInteresado?, aceptoDemo?}}
  */
 export async function responder (chatId, opciones = {}) {
@@ -399,9 +402,18 @@ export async function responder (chatId, opciones = {}) {
     return { texto: r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim() }
   }
 
+  // Cierre por silencio ante la pregunta de la pareja (pareja.js): si la cita aún no estaba
+  // agendada, Sonnet la agenda con las herramientas de siempre; el mensaje final lo pone manejador.js
+  if (opciones.cierrePareja) {
+    if (mensajes[mensajes.length - 1].role === 'user') mensajes[mensajes.length - 1].content += '\n\n' + NOTA_CIERRE_SILENCIO
+    else mensajes.push({ role: 'user', content: NOTA_CIERRE_SILENCIO })
+  }
+
   // Enrutamiento: Haiku para saludos y respuestas simples; Sonnet para todo lo demás.
   // Solo se mira el chat de ESTE cliente (su historial y sus citas): nada de otros tenants.
-  const ruta = elegirRuta({ historial: chat.historial, citas: citasVigentes(chatId), aceptoDemo: chat.aceptoDemo }, config)
+  const ruta = opciones.cierrePareja
+    ? { nivel: 'complejo', motivo: 'cierre_pareja', audio: false, modelo: config.modelo }
+    : elegirRuta({ historial: chat.historial, citas: citasVigentes(chatId), aceptoDemo: chat.aceptoDemo }, config)
   console.log(`[RUTA-IA] ${idPrivado(chatId)} ruta=${ruta.nivel} modelo=${ruta.modelo} motivo=${ruta.motivo}${ruta.audio ? ' origen=nota_de_voz' : ''}`)
   if (ruta.nivel === 'simple') {
     const simple = await intentarSimple(chatId, mensajes)

@@ -17,6 +17,8 @@ import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm }
 import { resolverWorkspaceInicial, zonaDelWorkspace, zonasDelWorkspace, nombreWorkspace } from './workspace.js'
 import { idPrivado } from './privado.js'
 import { detectarIdioma } from './idioma.js'
+import { respuestaPareja, llevaCierre, textoCierrePareja, preguntaParejaSinRespuesta } from './pareja.js'
+import { mensajesPendientes } from './ruta.js'
 import { sinNombresDistribuidor, clientePreguntoCompania, contestarCompaniaSiFalta, FRASE_DISTRIBUIDOR } from './marca.js'
 
 const esGrupoOEspecial = (jid) =>
@@ -457,6 +459,20 @@ export function crearManejador (io) {
           r.texto = conCompania
         }
       }
+      // pregunta de la pareja (regla de Tomás): si dijo que NO podrá estar o no la contestó («ok»,
+      // «gracias»…), no se insiste: sale UN mensaje final con el día y la hora reales de su cita
+      {
+        const ch = obtenerChat(jid)
+        const h = ch?.historial || []
+        const resp = respuestaPareja(h)
+        const pregunta = mensajesPendientes(h).some(m => String(m.texto || '').includes('?'))
+        const cita = citasVigentes(jid).find(c => c.modalidad === 'presencial')
+        if (llevaCierre(resp) && !ch?.cierrePareja?.enviado && !r.cancelada && !pregunta && cita) {
+          console.log(`[PAREJA] ${idPrivado(jid)} respuesta=${resp} cierre con la cita${r.cita ? ' recién agendada' : ''}`)
+          r.texto = textoCierrePareja(cita, detectarIdioma(h))
+          r.cierrePareja = resp
+        }
+      }
       // eligió la ruleta y su enlace quedó pendiente (no había URL): ahora sale con esta respuesta
       if (!r.ruleta) {
         const pendiente = enlaceRuletaPendiente(obtenerChat(jid))
@@ -475,6 +491,7 @@ export function crearManejador (io) {
         let salieron = 0
         if (enviar && r.texto) {
           salieron = (await enviarBurbujas(jid, r.texto, 3, { seguir, yaEscribiendoDesde: escribiendoDesde })).length
+          if (r.cierrePareja && salieron) crearOActualizarChat(jid, { cierrePareja: { t: Date.now(), motivo: r.cierrePareja, enviado: true } })
         }
         if (enviar && r.experiencia && (!salieron || seguir())) {
           // el enlace de la promoción va tal cual, en su propio mensaje, para que salga exacto
@@ -908,6 +925,17 @@ export function crearManejador (io) {
     const [hh, hm] = String(conf.hasta || '19:00').split(':').map(Number)
     for (const chat of listarChats()) {
       if (chat.estado !== 'prospecto' || chat.noInteresado || ocupados.has(chat.id) || temporizadores.has(chat.id)) continue
+      // no contestó si su pareja podrá estar: en el momento del 1.er seguimiento (misma marca y misma
+      // ventana), en lugar del mensaje genérico, sale el cierre con su cita (aunque ya esté agendada)
+      if (!chat.cierrePareja && preguntaParejaSinRespuesta(chat.historial)) {
+        const ultC = [...chat.historial].reverse().find(h => h.rol === 'cliente')
+        if (!ultC || Date.now() - ultC.t < horas[0] * 3600_000) continue
+        const loc = DateTime.now().setZone(tzDelCliente(chat))
+        const min = loc.hour * 60 + loc.minute
+        if (min < dh * 60 + (dm || 0) || min > hh * 60 + (hm || 0)) continue
+        await cerrarParejaSinRespuesta(chat)
+        continue
+      }
       // ya agendó (el flujo terminó) o canceló su cita y no pidió otra: no se le insiste
       if (listarCitas().some(c => c.chatId === chat.id)) continue
       const ult = chat.historial[chat.historial.length - 1]
@@ -955,6 +983,44 @@ export function crearManejador (io) {
       } finally {
         ocupados.delete(chat.id)
       }
+    }
+  }
+
+  /**
+   * Sofía preguntó si la pareja podrá estar y el prospecto no contestó: UN mensaje final con el día y
+   * la hora reales de su cita y se cierra (no se le pregunta más). Si la cita aún no estaba agendada
+   * (la pregunta va antes de agendar_cita), Sonnet la agenda con lo ya acordado y luego sale el cierre.
+   */
+  async function cerrarParejaSinRespuesta (chat) {
+    const id = chat.id
+    ocupados.add(id)
+    try {
+      const ult = chat.historial.at(-1)
+      const vigentes = citasVigentes(id)
+      let r = null
+      if (!vigentes.length) r = await responder(id, { cierrePareja: true })
+      const cita = (r?.cita || vigentes[0])
+      const presencial = cita?.modalidad === 'presencial' ? cita : null
+      console.log(`[PAREJA] ${idPrivado(id)} sin_respuesta cita=${presencial ? (r?.cita ? 'agendada_ahora' : 'ya_agendada') : (cita ? 'meet' : 'no_agendada')}`)
+      // una sola vez: si no se pudo agendar, después siguen los seguimientos normales
+      crearOActualizarChat(id, { cierrePareja: { t: Date.now(), motivo: 'sin_respuesta', enviado: false } })
+      const ahoraChat = obtenerChat(id)
+      if (presencial && ahoraChat.estado === 'prospecto' && ahoraChat.historial.at(-1)?.t === ult.t) {
+        const sigue = () => obtenerChat(id)?.estado === 'prospecto' && obtenerChat(id).historial.at(-1)?.rol === 'bot'
+        const salieron = await enviarBurbujas(id, textoCierrePareja(presencial, detectarIdioma(chat.historial)), 1, { seguir: sigue })
+        await apagarEscribiendo(id)
+        if (salieron.length) {
+          crearOActualizarChat(id, { cierrePareja: { t: Date.now(), motivo: 'sin_respuesta', enviado: true } })
+          console.log(`[PAREJA] cierre enviado a ${idPrivado(id)}`)
+        }
+      }
+      // la cita recién agendada avisa al grupo y va al CRM como cualquier otra
+      if (r) await despuesDeResponder(id, r)
+    } catch (e) {
+      console.error('No pude enviar el cierre de la pareja', idPrivado(id), e.message)
+    } finally {
+      ocupados.delete(id)
+      if (pendientes.delete(id)) programarRespuesta(id) // escribió mientras tanto: se le contesta normal
     }
   }
 
