@@ -60,6 +60,7 @@ En console.anthropic.com → **API Keys** → **Create Key**. Cópiala; la usar�
 1. Entra a railway.com con tu cuenta de GitHub y activa el plan Hobby.
 2. **New Project → Deploy from GitHub repo** → elige `agente-citas-whatsapp`.
 3. **Volumen (importante: ahí se guarda la sesión de WhatsApp y las citas):** en el proyecto toca **Create → Volume**, conéctalo al servicio y pon como ruta de montaje (*mount path*) `/data`.
+   **Arranque:** el repo trae `railway.json` con `node index.js` (decisión de Tomas, 2026-12-20), en lugar de `npm start`. Con npm 10, `npm start` sale con 143 cuando Railway lo apaga en cada redespliegue, y no le pasa la señal al bot: Railway lo marcaba «Deployment crashed». Con node directo, el bot guarda su estado y sale con 0.
 4. En el servicio → **Variables** → agrega:
 
 | Variable | Valor |
@@ -296,6 +297,7 @@ Antes de **cada** mensaje al cliente (respuesta, cada burbuja, enlace de la prom
 | `agente.js` | Conversación con la IA y sus herramientas |
 | `calendario.js` | Horarios libres y creación de citas |
 | `fechas.js` | Fecha real del prospecto en cada mensaje («Hoy es …») y revisión de días y horas antes de enviar |
+| `railway.json` | Arranque en Railway: `node index.js` (apagado limpio en cada redespliegue) |
 | `almacen.js` | Guarda chats y citas en `/data` |
 | `zonas.js` | Zonas por estado: detección por anuncio y ciudad |
 | `crm.js` | Mantiene al día el CRM de cada zona (con reintentos) |
