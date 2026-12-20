@@ -1083,12 +1083,40 @@ export function crearManejador (io) {
     }
   }
 
-  /** Revisión periódica: recordatorios, seguimientos y cola del CRM */
+  /**
+   * Chats que se quedaron sin respuesta: el último mensaje es del cliente y no hay ninguna
+   * respuesta en camino. Pasa si el servicio se reinicia (un despliegue) entre su mensaje y la
+   * respuesta de Sofía: el temporizador vivía solo en memoria y nada volvía a dispararlo.
+   * Cada mensaje del cliente se recupera UNA sola vez (si Sofía decide no contestar, no se insiste).
+   * @returns {string[]} chats a los que se les programó la respuesta
+   */
+  function recuperarSinRespuesta () {
+    if (!botActivo()) return []
+    const limite = (ajustes.edadMaximaMensajeHoras ?? 24) * 3600_000
+    const recuperados = []
+    for (const chat of listarChats()) {
+      if (chat.estado !== 'prospecto') continue
+      if (temporizadores.has(chat.id) || ocupados.has(chat.id) || pendientes.has(chat.id)) continue
+      const ultimo = chat.historial?.[chat.historial.length - 1]
+      if (!ultimo || ultimo.rol !== 'cliente' || !ultimo.t) continue
+      const edad = Date.now() - ultimo.t
+      if (edad < 90_000 || edad > limite) continue
+      if (chat.recuperadoHasta && chat.recuperadoHasta >= ultimo.t) continue
+      crearOActualizarChat(chat.id, { recuperadoHasta: ultimo.t })
+      console.log(`[RECUPERAR] ${idPrivado(chat.id)} sin respuesta desde hace ${Math.round(edad / 60000)} min (reinicio o respuesta perdida): Sofía contesta ahora`)
+      programarRespuesta(chat.id)
+      recuperados.push(chat.id)
+    }
+    return recuperados
+  }
+
+  /** Revisión periódica: chats sin respuesta, recordatorios, seguimientos y cola del CRM */
   async function revisarTodo () {
+    try { recuperarSinRespuesta() } catch (e) { console.error('Recuperar sin respuesta:', e.message) }
     await revisarRecordatorios().catch(e => console.error('Recordatorios:', e.message))
     await revisarSeguimientos().catch(e => console.error('Seguimientos:', e.message))
     await procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
   }
 
-  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, retomarChat, eliminarChat, ocupado, revisarRecordatorios, revisarSeguimientos, revisarTodo, asegurarWorkspace }
+  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, retomarChat, eliminarChat, ocupado, revisarRecordatorios, revisarSeguimientos, revisarTodo, recuperarSinRespuesta, asegurarWorkspace }
 }

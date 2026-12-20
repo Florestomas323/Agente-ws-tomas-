@@ -165,6 +165,8 @@ Sin esta clave, Sofía sigue funcionando; si un audio es necesario para seguir, 
 Cada promoción tiene sus palabras (las que trae el anuncio o el mensaje prellenado), la zona donde se usa por defecto, los estados donde vale, el enlace y lo que Sofía debe saber. Ya viene **El Sombrero Encantado** para Georgia. El botón «Reclamar premio» del juego debe abrir WhatsApp con un texto así: `🎁 Gané: Chocolatera · Código SE-4F7K` — Sofía guarda el regalo, lo pasa al CRM y vigila que cada código se use una sola vez.
 
 ## Seguimiento al que deja de contestar
+
+> **Chats sin respuesta tras un reinicio:** si el servicio se reinicia (un despliegue) entre el mensaje del cliente y la respuesta de Sofía, la revisión periódica (la primera, 1 min después de conectar WhatsApp; luego cada 5 min) detecta que el último mensaje es del cliente y que no hay respuesta en camino, y Sofía contesta. Cada mensaje se recupera una sola vez; no aplica a chats pausados, tomados por una persona, con el bot apagado ni a mensajes de más de `edadMaximaMensajeHoras`.
 Si el prospecto deja de contestar a mitad del flujo (Sofía fue la última en escribir), recibe hasta **tres seguimientos**. Se cuentan desde su último mensaje y solo salen entre las **10:00 y las 19:00 de su hora** (`seguimiento` en los ajustes de Impact y APC: `"horas": [2, 24, 72]`). Si una marca cae fuera de ese horario, sale al abrir la ventana siguiente, a las 10:00.
 
 1. **A las 2 h: un solo mensaje fijo, en su idioma.** No lo escribe la IA. Empieza con «¿Sigues interesada en recibir tu regalo premium para tu cocina, gratis?» (en inglés, «Are you still interested in receiving your premium gift for your kitchen, for free?»). Sigue con la invitación al paso exacto donde se quedó:
