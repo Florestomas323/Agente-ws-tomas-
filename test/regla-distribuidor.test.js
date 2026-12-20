@@ -163,7 +163,7 @@ test('R04 (a): la cita de Georgia se avisa al grupo sin nombres de distribuidor 
   const avisoCita = alGrupo.find(a => /Nueva cita agendada/.test(a.texto))
   assert.ok(avisoCita, 'el aviso de la cita llega al grupo')
   assert.ok(alGrupo.every(a => sinNombres(a.texto)), alGrupo.map(a => a.texto).join('\n---\n'))
-  assert.match(avisoCita.texto, /👤 Atiende: distribuidor autorizado de la compañía/)
+  assert.doesNotMatch(avisoCita.texto, /Atiende:|— atiende el/, 'el aviso corto no lleva la línea «atiende el distribuidor» (Tomas, 2026-12-20)')
   assert.match(avisoCita.texto, /Ana Prueba/, 'el nombre del prospecto sí va')
   // notas para Royal Sales IA (CRM) y para el calendario: tampoco nombran al distribuidor
   const notas = crm.citaParaCrm(cita, 'mañana').notes

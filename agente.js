@@ -16,6 +16,7 @@ import { elegirRuta } from './ruta.js'
 import { notaMalaExperiencia, primeraMalaExperiencia } from './objeciones.js'
 import { notaPareja, NOTA_CIERRE_SILENCIO } from './pareja.js'
 import { idPrivado } from './privado.js'
+import { contextoFecha, revisarFechas, notaCorreccionFechas, notaRecordatorio, cuandoRecordatorio, relativoAHoy } from './fechas.js'
 import { urlRuleta, enlaceRuleta, codigoRuleta, textoEleccion, telefonoRuleta } from './ruleta.js'
 
 let clienteIA = null
@@ -146,10 +147,19 @@ const HERRAMIENTAS = [
   }
 ]
 
-/** Hora local del cliente: la de su zona, o la de su estado, o la de Texas */
+/**
+ * Hora local del cliente: la de su zona, o la de su estado, o la de su workspace (si todas sus
+ * zonas comparten hora: APC = Georgia, America/New_York), o la base del servicio (Texas).
+ */
 export function tzDelCliente (chat) {
   const zona = zonaPorId(chat.zona)
-  return (zona && zonaHorariaDe(zona)) || zonaHorariaEstado(chat.estadoUS) || zonaHorariaDe(null)
+  return (zona && zonaHorariaDe(zona)) || zonaHorariaEstado(chat.estadoUS) || tzDelWorkspace(chat.workspaceId) || zonaHorariaDe(null)
+}
+
+function tzDelWorkspace (workspaceId) {
+  if (!workspaceId) return ''
+  const tzs = [...new Set(zonasDelWorkspace(workspaceId).map(z => z.zonaHoraria).filter(Boolean))]
+  return tzs.length === 1 ? tzs[0] : ''
 }
 
 export const citasVigentes = (chatId) => listarCitas().filter(c => c.chatId === chatId && c.estado === 'agendada' && Date.parse(c.fin) > Date.now())
@@ -323,8 +333,13 @@ function sistema (chat, { seguimiento = false } = {}) {
   const listado = zonasParaIA(zonasDelWorkspace(chat.workspaceId)) // solo las zonas de SU workspace
   const oferta = ofertaActiva(chat)
   const ofertaOriginal = ofertaPorId(chat.oferta)
-  const describir = (c) => `${formatoCita(c)} — ${c.modalidad === 'meet' ? 'por Google Meet' : 'presencial en ' + c.direccion}` +
-    (c.confirmacion === 'confirmada' ? ' (ya confirmada)' : c.recordatorio ? ' (le enviaste el recordatorio; espera su confirmación)' : '')
+  const tz = tzDelCliente(chat)
+  const describir = (c) => {
+    const tzCita = c.tzCliente || c.zonaHoraria || tz
+    const cuandoRec = !c.recordatorio && !c.confirmacion ? cuandoRecordatorio(c.inicio, tzCita) : ''
+    return `${formatoCita(c)}${relativoAHoy(c.inicio, tzCita)} — ${c.modalidad === 'meet' ? 'por Google Meet' : 'presencial en ' + c.direccion}` +
+      (c.confirmacion === 'confirmada' ? ' (ya confirmada)' : c.recordatorio ? ' (le enviaste el recordatorio; espera su confirmación)' : cuandoRec ? ` (el recordatorio para confirmar sale ${cuandoRec})` : '')
+  }
   // demora: solo si el último mensaje es del cliente y nadie le contestó (no en seguimientos)
   const ultimoMsg = (chat.historial || []).at(-1)
   const demora = !seguimiento && ultimoMsg?.rol === 'cliente' ? Date.now() - ultimoMsg.t : 0
@@ -332,7 +347,8 @@ function sistema (chat, { seguimiento = false } = {}) {
   const contexto = [
     reglaIdioma(idioma),
     zona || chat.ciudad ? 'Te presentas solo como "Sofía".' : 'Todavía no sabes de qué estado es: preséntate solo como "Sofía" y pide primero su nombre.',
-    `Fecha y hora actual: ${formatoHumano(DateTime.now().setZone(tzDelCliente(chat)))} (hora local del cliente${chat.estadoUS || zona ? '' : ', supuesta de Texas'}).`,
+    // fecha real calculada AHORA en la zona del cliente (no se guarda ni se reutiliza entre mensajes)
+    contextoFecha(tz, chat.historial) + (chat.estadoUS || zona ? '' : ' (Todavía no sabes dónde vive: esa hora es la supuesta de su zona.)'),
     demora > 60 * 60_000 ? `Su último mensaje llegó hace ${hace(demora)} y no se le había contestado: empieza disculpándote en pocas palabras por la demora.` : '',
     chat.nombre ? `Nombre de perfil de WhatsApp del cliente: ${chat.nombre} (confírmalo, puede no ser su nombre real).` : '',
     chat.nombreReal ? `Su nombre: ${chat.nombreReal}.` : '',
@@ -398,8 +414,10 @@ export async function responder (chatId, opciones = {}) {
       : 'NOTA INTERNA (no la escribió el cliente): pasaron unos días sin respuesta y este es el último seguimiento. Escríbele UN mensaje corto y cálido, déjale la puerta abierta ("cuando quieras, aquí estoy") y ' + (compuertaCita(chat) ? 'recuérdale con suavidad su regalo (sin ofrecer cita todavía)' : 'recuérdale el regalo premium de la cita') + '. Sin presión.')
     if (mensajes[mensajes.length - 1].role === 'user') mensajes[mensajes.length - 1].content += '\n\n' + nota
     else mensajes.push({ role: 'user', content: nota })
-    const r = await ia().messages.create({ model: config.modelo, max_tokens: 300, system: sistema(chat, { seguimiento: true }), messages: mensajes })
-    return { texto: r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim() }
+    const sistemaSeguimiento = sistema(chat, { seguimiento: true })
+    const r = await ia().messages.create({ model: config.modelo, max_tokens: 300, system: sistemaSeguimiento, messages: mensajes })
+    const texto = r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+    return { texto: await revisarFechasDelMensaje(chatId, texto, mensajes, { modelo: config.modelo, system: sistemaSeguimiento, maxTokens: 300 }) }
   }
 
   // Cierre por silencio ante la pregunta de la pareja (pareja.js): si la cita aún no estaba
@@ -434,7 +452,7 @@ export async function responder (chatId, opciones = {}) {
     const textos = r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
     const usos = r.content.filter(b => b.type === 'tool_use')
     if (r.stop_reason !== 'tool_use' || !usos.length) {
-      resultado.texto = textos
+      resultado.texto = await revisarFechasDelMensaje(chatId, textos, mensajes, { modelo: config.modelo, conHerramientas: true })
       return resultado
     }
     mensajes.push({ role: 'assistant', content: r.content })
@@ -479,7 +497,39 @@ async function intentarSimple (chatId, mensajes) {
   if (r?.stop_reason !== 'end_turn' && r?.stop_reason !== 'stop_sequence') return escalar('fin_' + (r?.stop_reason || 'desconocido'))
   const texto = content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
   if (!texto) return escalar('sin_texto')
+  // si sus días u horas no cuadran con el calendario real, que lo escriba Sonnet (que también se revisa)
+  if (revisarFechas(texto, tzDelCliente(obtenerChat(chatId))).length) return escalar('fecha_inconsistente')
   return { texto }
+}
+
+/**
+ * Revisa los días y horas del mensaje antes de enviarlo (fechas.js: calendario real en la zona del
+ * cliente y horario de citas). Si algo no cuadra, le pide al modelo UNA corrección y se queda con
+ * ella solo si tiene menos problemas. En el log van solo la zona, los tipos y los conteos: nada
+ * del cliente ni del texto.
+ */
+async function revisarFechasDelMensaje (chatId, texto, mensajes, { modelo, conHerramientas = false, system, maxTokens = 700 }) {
+  const chat = obtenerChat(chatId)
+  const tz = tzDelCliente(chat)
+  const problemas = revisarFechas(texto, tz)
+  if (!problemas.length) return texto
+  let corregido = ''
+  try {
+    const r = await ia().messages.create({
+      model: modelo,
+      max_tokens: maxTokens,
+      system: system ?? sistema(chat),
+      ...(conHerramientas ? { tools: HERRAMIENTAS, tool_choice: { type: 'none' } } : {}),
+      messages: [...mensajes, { role: 'assistant', content: texto }, { role: 'user', content: notaCorreccionFechas(problemas, tz) }]
+    })
+    corregido = (Array.isArray(r?.content) ? r.content : []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+  } catch (e) {
+    console.error(`[FECHA] ${idPrivado(chatId)} no se pudo corregir: ${e?.status || e?.message || e}`)
+  }
+  const quedan = corregido ? revisarFechas(corregido, tz).length : problemas.length
+  const usar = Boolean(corregido) && quedan < problemas.length
+  console.log(`[FECHA] ${idPrivado(chatId)} tz=${tz} problemas=${problemas.length} tipos=${[...new Set(problemas.map(p => p.tipo))].join(',')} corregido=${usar ? 'si' : 'no'}${usar && quedan ? ' quedan=' + quedan : ''}`)
+  return usar ? corregido : texto
 }
 
 /** Resumen corto del chat para Tomás (cuando toma la conversación) */
@@ -618,12 +668,14 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     marcarAvance(chat.id, 'cita', 'Cita agendada')
     resultado.cita = r.cita
     resultado.errorCalendario = r.errorCalendario
-    const cuando = formatoHumano(DateTime.fromISO(r.cita.inicio).setZone(tzDelCliente(chat)))
+    const tzCita = tzDelCliente(chat)
+    const cuando = formatoHumano(DateTime.fromISO(r.cita.inicio).setZone(tzCita)) + relativoAHoy(r.cita.inicio, tzCita)
+    const recordar = notaRecordatorio(r.cita.inicio, tzCita)
     const o = ofertaActiva(obtenerChat(chat.id))
     const sigue = o && !chat.experienciaEnviada ? ` Después de confirmarle la cita, usa enviar_experiencia para mandarle el enlace de "${o.nombre}".` : ''
     return modalidad === 'meet'
-      ? { agendada: true, modalidad: 'meet', cuando, enlaceMeet: r.cita.meetEnlace || null, nota: (r.cita.meetEnlace ? 'Comparte el enlace de Google Meet con el cliente.' : 'Dile que le enviarán el enlace de Google Meet antes de la cita.') + ' En la confirmación di la frase de la entrega del regalo con la breve información de salud y la demostración sin compromiso, y que el regalo se lo enviamos a su casa después de la videollamada.' + sigue }
-      : { agendada: true, modalidad: 'presencial', cuando, direccion: r.cita.direccion, nota: ('Confírmale día, hora y dirección, y di por primera vez: "Con la entrega de tu regalo premium para tu cocina te daremos una breve información de salud y una demostración de nuestros productos, sin compromiso."' + (obtenerChat(chat.id)?.pareja ? '' : ' Al final, pregúntale con suavidad si su pareja podrá estar presente (la cita ya quedó: su respuesta no la frena).') + sigue) }
+      ? { agendada: true, modalidad: 'meet', cuando, enlaceMeet: r.cita.meetEnlace || null, nota: (r.cita.meetEnlace ? 'Comparte el enlace de Google Meet con el cliente.' : 'Dile que le enviarán el enlace de Google Meet antes de la cita.') + ' En la confirmación di la frase de la entrega del regalo con la breve información de salud y la demostración sin compromiso, y que el regalo se lo enviamos a su casa después de la videollamada.' + recordar + sigue }
+      : { agendada: true, modalidad: 'presencial', cuando, direccion: r.cita.direccion, nota: ('Confírmale día, hora y dirección, y di por primera vez: "Con la entrega de tu regalo premium para tu cocina te daremos una breve información de salud y una demostración de nuestros productos, sin compromiso."' + (obtenerChat(chat.id)?.pareja ? '' : ' Al final, pregúntale con suavidad si su pareja podrá estar presente (la cita ya quedó: su respuesta no la frena).') + recordar + sigue) }
   }
 
   if (nombre === 'reprogramar_cita') {
@@ -658,8 +710,9 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     actualizarCita(anterior.id, { reprogramadaA: r.cita.id })
     resultado.reprogramada = { anterior, nueva: r.cita, motivo: entrada.motivo || '' }
     resultado.errorCalendario = r.errorCalendario
-    const cuando = formatoHumano(DateTime.fromISO(r.cita.inicio).setZone(tzDelCliente(chat)))
-    return { ok: true, cuando, modalidad, ...(modalidad === 'meet' ? { enlaceMeet: r.cita.meetEnlace || null } : { direccion }), nota: 'Confírmale el nuevo día y hora.' }
+    const tzCita = tzDelCliente(chat)
+    const cuando = formatoHumano(DateTime.fromISO(r.cita.inicio).setZone(tzCita)) + relativoAHoy(r.cita.inicio, tzCita)
+    return { ok: true, cuando, modalidad, ...(modalidad === 'meet' ? { enlaceMeet: r.cita.meetEnlace || null } : { direccion }), nota: 'Confírmale el nuevo día y hora.' + notaRecordatorio(r.cita.inicio, tzCita) }
   }
 
   if (nombre === 'confirmar_cita') {

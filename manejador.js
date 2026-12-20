@@ -12,7 +12,7 @@ import {
   eliminarChat as borrarChat, olvidarEliminado
 } from './almacen.js'
 import {
-  zonaDesdeAnuncio, zonaPorId, numerosDeZona, gruposDeZona, nombreEstado, hayZonas, ofertaDesde, ofertaPorId, numeroBonito
+  zonaDesdeAnuncio, zonaPorId, numerosDeZona, gruposDeZona, nombreEstado, hayZonas, ofertaDesde, ofertaPorId, numeroBonito, zonaHorariaDe
 } from './zonas.js'
 import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm } from './crm.js'
 import { resolverWorkspaceInicial, zonaDelWorkspace, zonasDelWorkspace, nombreWorkspace } from './workspace.js'
@@ -212,6 +212,44 @@ export function faltaParaAvisoGrupo (cita, chat) {
 /** Lo que contestó sobre la pareja, para el aviso al grupo y Royal Sales IA */
 export const textoPareja = (chat) => ({ si: 'sí estará', no: 'no estará', sin_respuesta: 'no contestó' })[chat?.pareja?.estado] || ''
 
+/** Versión de la plantilla del aviso: los avisos guardados con otra se toman como base, sin reenviarse */
+export const FORMATO_AVISO = 2
+const limpiarEspacios = (t) => String(t || '').replace(/[\u00a0\u202f]/g, ' ')
+
+/**
+ * Día y hora de la cita en la hora local del cliente; si el grupo que recibe el aviso es de otra
+ * zona horaria, su hora va en la misma línea: «lunes 21 de diciembre, 6:00 p. m. (5:00 p. m. hora de Texas)».
+ */
+export function diaYHoraCita (c, ch) {
+  const tzCliente = c.tzCliente || c.zonaHoraria || zonaHorariaDe(null)
+  const zonaGrupo = zonaPorId(ch?.zona) || zonasDelWorkspace(ch?.workspaceId)[0] || null
+  const tzGrupo = zonaHorariaDe(zonaGrupo)
+  const dt = DateTime.fromISO(c.inicio).setZone(tzCliente)
+  const local = limpiarEspacios(formatoHumano(dt))
+  if (tzGrupo === tzCliente) return local
+  const enGrupo = limpiarEspacios(dt.setZone(tzGrupo).setLocale('es').toFormat('h:mm a'))
+  return `${local} (${enGrupo} hora de ${zonaGrupo?.nombre || 'Texas'})`
+}
+
+/** Dirección completa: la que dio el cliente y, si no la traen, su ciudad, estado y código postal */
+export function direccionCompleta (c, ch) {
+  const dir = String(c.direccion || '').trim()
+  const bajo = dir.toLowerCase()
+  const estado = c.estadoUS || ch?.estadoUS || ''
+  const faltan = [c.ciudad || ch?.ciudad, estado, c.codigoPostal || ch?.codigoPostal]
+    .filter(Boolean).filter(x => !bajo.includes(String(x).toLowerCase()) && !(x === estado && bajo.includes(String(nombreEstado(estado)).toLowerCase())))
+  return [dir, ...faltan].filter(Boolean).join(', ')
+}
+
+/** El único detalle extra del aviso: si la pareja estará (o no); si no hay, la nota de la cita; si no, nada */
+export function detalleCita (c, ch) {
+  const pareja = ch?.pareja?.estado
+  if (pareja === 'si') return '👫 Su pareja sí estará en la cita'
+  if (pareja === 'no') return '👫 Su pareja no estará en la cita'
+  const nota = String(c.notas || '').replace(/\s+/g, ' ').trim()
+  return nota ? `📝 ${nota.length > 140 ? nota.slice(0, 139) + '…' : nota}` : ''
+}
+
 /**
  * @param {object} io
  * @param {(jid:string, texto:string)=>Promise<void>} io.enviarTexto
@@ -296,14 +334,22 @@ export function crearManejador (io) {
   }
   const crmAhora = () => procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
 
-  /** Texto de la cita completa (el que recibe el grupo) */
-  /** Cuerpo del aviso de cita (sin encabezado): es lo que se compara para saber si hay datos nuevos */
-  const cuerpoCita = (c, ch, jid) =>
-    `${c.nombre || ch.nombreReal}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
-    `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` +
-    `\n📱 ${numeroBonito(c.telefono || tel(ch, jid))}` + (c.notas ? `\n📝 ${c.notas}` : '') +
-    `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + `\n🎁 Su regalo: ${regaloDeCita(ch)}` + etiquetaRegalo(ch) +
-    (textoPareja(ch) ? `\n👫 Pareja en la cita: ${textoPareja(ch)}` : '') + (ch.anuncio ? `\n📢 ${ch.anuncio}` : '')
+  /**
+   * Cuerpo del aviso de cita (sin encabezado), con la plantilla corta de Tomas (2026-12-20), igual
+   * para Impact y APC: una línea por dato y nada repetido. Es también lo que se compara para saber
+   * si llegó información nueva (actualizarAvisoGrupo).
+   *   👤 nombre · 📅 día y hora del cliente (+ la hora del grupo si es otra zona) · 📱 teléfono ·
+   *   📍 dirección completa (o el Meet) · 🎁 regalo con su código · y un detalle, solo si lo hay
+   * Sin zona, sin «atiende el distribuidor», sin el texto del anuncio ni bloques de campaña.
+   */
+  const cuerpoCita = (c, ch, jid) => [
+    `👤 ${c.nombre || ch?.nombreReal || ch?.nombre || 'Sin nombre'}`,
+    `📅 ${diaYHoraCita(c, ch)}`,
+    `📱 ${numeroBonito(c.telefono || tel(ch, jid))}`,
+    c.modalidad === 'meet' ? `📹 Google Meet${c.meetEnlace ? ': ' + c.meetEnlace : ' (falta el enlace)'}` : `📍 ${direccionCompleta(c, ch)}`,
+    regaloDeCita(ch) ? `🎁 ${regaloDeCita(ch)}` : '',
+    detalleCita(c, ch)
+  ].filter(Boolean).join('\n')
   const textoCitaLista = (c, ch, jid, encabezado = '🗓️ *Nueva cita agendada*') => `${encabezado}\n${cuerpoCita(c, ch, jid)}`
 
   /**
@@ -321,7 +367,7 @@ export function crearManejador (io) {
       return false
     }
     // antes de enviar: nunca dos avisos de la misma cita; el cuerpo queda para comparar después
-    actualizarCita(c.id, { avisoGrupo: Date.now(), avisoGrupoTexto: cuerpoCita(c, ch, jid) })
+    actualizarCita(c.id, { avisoGrupo: Date.now(), avisoGrupoTexto: cuerpoCita(c, ch, jid), avisoGrupoFormato: FORMATO_AVISO })
     console.log(`[AVISO-GRUPO] ${idPrivado(jid)} cita=${c.id} enviado`)
     await avisarZona(ch, textoCitaLista(c, ch, jid, encabezado), { modalidad: c.modalidad, nombres: [c.nombre], alGrupo: true })
       .catch(e => console.error('Aviso de cita al grupo falló', e.message))
@@ -335,7 +381,7 @@ export function crearManejador (io) {
    */
   async function revisarCitasListas (jid) {
     for (const c of citasVigentes(jid)) {
-      if (c.modalidad !== 'meet' && !c.avisoGrupo && c.avisoCita) await avisarCitaLista(jid, c, '✅ *Cita lista* (ya tiene todos sus datos)')
+      if (c.modalidad !== 'meet' && !c.avisoGrupo && c.avisoCita) await avisarCitaLista(jid, c)
     }
     await actualizarAvisoGrupo(jid)
   }
@@ -346,12 +392,16 @@ export function crearManejador (io) {
     for (const c of citasVigentes(jid)) {
       if (c.modalidad === 'meet' || !c.avisoGrupo) continue
       const cuerpo = cuerpoCita(c, ch, jid)
-      // citas avisadas antes de esta regla: se toma su estado actual como punto de partida
-      if (!c.avisoGrupoTexto) { actualizarCita(c.id, { avisoGrupoTexto: cuerpo }); continue }
+      // citas avisadas antes de esta regla o con la plantilla anterior: su estado actual pasa a ser
+      // el punto de partida, SIN reenviar nada (el cambio de formato no es información nueva)
+      if (!c.avisoGrupoTexto || (c.avisoGrupoFormato || 1) !== FORMATO_AVISO) {
+        actualizarCita(c.id, { avisoGrupoTexto: cuerpo, avisoGrupoFormato: FORMATO_AVISO })
+        continue
+      }
       if (cuerpo === c.avisoGrupoTexto) continue
       actualizarCita(c.id, { avisoGrupoTexto: cuerpo, avisoGrupoActualizado: Date.now() })
       console.log(`[AVISO-GRUPO] ${idPrivado(jid)} cita=${c.id} actualizado`)
-      await avisarZona(ch, `🔄 *Cita actualizada* (llegó información nueva)\n${cuerpo}`, { modalidad: c.modalidad, nombres: [c.nombre], alGrupo: true })
+      await avisarZona(ch, `🔄 *Cita actualizada*\n${cuerpo}`, { modalidad: c.modalidad, nombres: [c.nombre], alGrupo: true })
         .catch(e => console.error('Aviso de cita actualizada al grupo falló', e.message))
       sincronizarProspecto(jid) // el mismo registro (mismo externalId): se completa, no se duplica
       crmAhora()
@@ -1077,9 +1127,13 @@ export function crearManejador (io) {
         }
       }
       // la cita recién agendada avisa al grupo y va al CRM como cualquier otra; si ya estaba avisada,
-      // el aviso se actualiza con «no contestó» lo de la pareja
+      // su registro dice «no contestó» lo de la pareja (el aviso corto al grupo no lo lleva: no se reenvía)
       if (r) await despuesDeResponder(id, r)
-      else await revisarCitasListas(id)
+      else {
+        await revisarCitasListas(id)
+        sincronizarProspecto(id) // el mismo registro (mismo externalId), con pareja_en_cita
+        crmAhora()
+      }
     } catch (e) {
       console.error('No pude enviar el cierre de la pareja', idPrivado(id), e.message)
     } finally {

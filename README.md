@@ -131,7 +131,14 @@ Cada vez que guardas un cambio en GitHub, Railway se actualiza solo en un minuto
 - **Meet** lo atiende Tomás dentro de su horario de Texas (a un cliente de Georgia se le ofrece de 11:00 a. m. a 9:00 p. m. de su hora).
 - **Zonas:** Texas (todo el estado, atiende Tomás, workspace Impact Enterprises) y Georgia (todo el estado, atiende Carlos Aguirre, avisos al grupo de WhatsApp "APC Millenium", workspace APC Millenium). Se detectan por la palabra "Texas" o "Georgia" en el título del anuncio. Fuera de esas zonas, la cita es por Meet.
 - **Calendario:** cada cita va a tu Google Calendar con el título por estado (`TEXAS · Presencial · Nombre`, `GEORGIA · Meet · Nombre`), en azul Pavo real y con Angy invitada.
-- **Recordatorio:** Sofía le escribe al cliente a las 12:00 del día anterior (hora del cliente) para confirmar. Te avisa si confirma, si no contesta en 5 horas, o si cancela o quiere cambiar.
+- **Recordatorio:** Sofía le escribe al cliente a las 12:00 del día anterior (hora del cliente) para confirmar. Te avisa si confirma, si no contesta en 5 horas, o si cancela o quiere cambiar. Si la cita se agenda después de ese mediodía (por ejemplo, el domingo en la tarde para el lunes), no hay recordatorio, y Sofía no lo promete. Al agendar, la herramienta le dice el momento exacto («hoy a las 12:00 p. m.», «mañana lunes 21 de diciembre…»).
+- **Fecha real en cada mensaje (`fechas.js`):** cada vez que Sofía contesta, la fecha se calcula en ese momento en la zona del prospecto. Georgia usa America/New_York y Texas, America/Chicago. Sin ubicación todavía, usa la zona de su workspace: APC = Georgia. Le llega explícita: «Hoy es domingo, 20 de diciembre de 2026 … Mañana es lunes 21 de diciembre», con un aviso si la conversación empezó otro día. Antes de enviar, sus días y horas se revisan contra el calendario real y contra este horario:
+  - «lunes 22» cuando el 22 es martes;
+  - «mañana domingo» cuando mañana es lunes;
+  - «el domingo» siendo hoy domingo;
+  - «el domingo a las 11 a. m.» cuando el domingo es de 2 a 5.
+
+  Si algo no cuadra, se le pide una corrección (una sola vez). En el log queda `[FECHA] … tipos=… corregido=si|no`, sin datos del cliente. Origen: el 2026-12-20 escribió «El domingo te escribo para confirmar» siendo domingo.
 
 ## Varios estados (zonas) y CRM por estado
 En `ajustes.json` → `"zonas"` defines cada estado o región:
@@ -191,10 +198,22 @@ Decisión de Tomas del 2026-12-20. **La cita** se agenda (Calendar y Royal Sales
 - fecha y hora;
 - el regalo elegido (premio de la ruleta o del juego, o el premio sorpresa).
 
+**Formato (Tomas, 2026-12-20), igual en Impact y APC:** corto, una línea por dato, nada repetido:
+```
+🗓️ *Nueva cita agendada*            (o 🔄 *Cita actualizada*)
+👤 nombre del cliente
+📅 día y hora del cliente (y la hora del grupo, si es de otra zona)
+📱 teléfono
+📍 dirección completa (con ciudad y ZIP si la dirección no los trae)
+🎁 regalo con su código, una vez
+👫/📝 un detalle, solo si lo hay (si la pareja estará o no; si no, la nota de la cita)
+```
+Sin zona, sin «atiende el distribuidor», sin el texto del anuncio y sin bloques de campaña. Los avisos que ya salieron con el formato anterior no se reenvían por el cambio (`avisoGrupoFormato`).
+
 La respuesta de la pareja no frena el aviso. Si al agendar todavía falta el regalo (por ejemplo, eligió la ruleta y aún no gira), el aviso sale una sola vez cuando llega el premio.
-- **Datos que llegan después** (la respuesta de la pareja, el premio de la ruleta, otro dato): se reenvía al grupo «🔄 *Cita actualizada* (llegó información nueva)» con todo completo. El registro de Royal Sales IA se edita con el mismo `externalId`, sin duplicar el prospecto. La cita tampoco se vuelve a crear: el evento `appointment_scheduled` sale una sola vez.
+- **Datos que llegan después** (la respuesta de la pareja, el premio de la ruleta, otro dato): se reenvía al grupo «🔄 *Cita actualizada*» con la misma plantilla corta. El registro de Royal Sales IA se edita con el mismo `externalId`, sin duplicar el prospecto. La cita tampoco se vuelve a crear: el evento `appointment_scheduled` sale una sola vez.
 - **Cómo sabe que hay datos nuevos:** se guarda el texto del aviso en `avisoGrupoTexto` y se compara después de cada respuesta. Si no hay nada nuevo, no se reenvía.
-- **La respuesta de la pareja** queda en el aviso («👫 Pareja en la cita: sí estará / no estará / no contestó») y en la ficha (`pareja_en_cita`).
+- **La respuesta de la pareja** queda en el aviso («👫 Su pareja sí estará / no estará en la cita») y en la ficha (`pareja_en_cita`). «No contestó» solo va a la ficha: no es un dato nuevo y no reenvía el aviso.
 - **En el flujo de Sofía**, la pregunta de la pareja va **después** de agendar (paso 7) y nunca frena la cita.
 - Si la cita se agenda sin dirección, no va al grupo hasta tenerla. Si se cambia de fecha, la cita nueva vuelve a pasar por la misma condición.
 - Prospecto nuevo, nombre, ubicación, elección de regalo, enlace de la ruleta, premio, confirmación, cancelación, recordatorios, «pasar a una persona» y límite de mensajes: **nunca generan un aviso propio al grupo**. Si la cita ya se avisó, el premio o la pareja solo actualizan ese aviso.
@@ -276,6 +295,7 @@ Antes de **cada** mensaje al cliente (respuesta, cada burbuja, enlace de la prom
 | `manejador.js` | A quién contestar, pausas, avisos |
 | `agente.js` | Conversación con la IA y sus herramientas |
 | `calendario.js` | Horarios libres y creación de citas |
+| `fechas.js` | Fecha real del prospecto en cada mensaje («Hoy es …») y revisión de días y horas antes de enviar |
 | `almacen.js` | Guarda chats y citas en `/data` |
 | `zonas.js` | Zonas por estado: detección por anuncio y ciudad |
 | `crm.js` | Mantiene al día el CRM de cada zona (con reintentos) |

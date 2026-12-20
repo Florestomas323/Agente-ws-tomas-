@@ -132,7 +132,7 @@ for (const [nombre, lugar, tel] of [['Impact', IMPACT, '15550919001'], ['APC', A
     assert.match(avisos[0].texto, /Nueva cita agendada/)
     assert.match(avisos[0].texto, /Rosa Prueba/)
     assert.match(avisos[0].texto, /12 Calle Ficticia/)
-    assert.doesNotMatch(avisos[0].texto, /Pareja en la cita/, 'todavía no contestó lo de la pareja')
+    assert.doesNotMatch(avisos[0].texto, /pareja/i, 'todavía no contestó lo de la pareja')
     assert.deepEqual(salida.avisos.filter(a => !a.grupos.length), [], 'nada personal')
     assert.equal(almacen.obtenerChat(jid).pareja, undefined)
     // (3) la pregunta de la pareja se sigue haciendo, después de agendar
@@ -151,8 +151,8 @@ for (const [nombre, lugar, tel] of [['Impact', IMPACT, '15550919001'], ['APC', A
     assert.equal(salida.enviados.at(-1), pareja.textoCierrePareja(cita, 'es'))
     const avisos = alGrupo(salida, grupo)
     assert.equal(avisos.length, 2, 'aviso original + actualización')
-    assert.match(avisos[1].texto, /^🔄 \*Cita actualizada\* \(llegó información nueva\)/)
-    assert.match(avisos[1].texto, /👫 Pareja en la cita: no estará/)
+    assert.match(avisos[1].texto, /^🔄 \*Cita actualizada\*\n/)
+    assert.match(avisos[1].texto, /\n👫 Su pareja no estará en la cita$/)
     assert.match(avisos[1].texto, /Rosa Prueba/)
     // mismo registro en Royal Sales IA: mismo externalId, sin otra cita
     assert.equal(almacen.listarCitas().filter(c => c.chatId === jid).length, 1, 'la misma cita, sin duplicar')
@@ -173,7 +173,7 @@ test('A03 (2) APC: si dice que SÍ estará, sigue el flujo normal y el aviso se 
   assert.equal(salida.enviados.at(-1), normal, 'sin cierre: el flujo sigue como hoy')
   const avisos = alGrupo(salida, grupo)
   assert.equal(avisos.length, 2)
-  assert.match(avisos[1].texto, /👫 Pareja en la cita: sí estará/)
+  assert.match(avisos[1].texto, /\n👫 Su pareja sí estará en la cita$/)
   assert.equal(leads(llamadas, jid).at(-1).body.answers.pareja_en_cita, 'Sí estará')
 })
 
@@ -188,14 +188,14 @@ test('A04 (2) Impact: sin regalo la cita SÍ se agenda en el CRM, pero el aviso 
   await turno(m, jid, `Hola, participé en la ruleta y gané: Licuadora (código ${ruleta.codigoRuleta(tel)}).`, [textoIA('¡Felicidades! Te lo llevamos en tu cita.')])
   const avisos = alGrupo(salida, grupo)
   assert.equal(avisos.length, 1, 'con el regalo la cita está completa: un aviso')
-  assert.match(avisos[0].texto, /Su regalo: Licuadora/)
+  assert.match(avisos[0].texto, /\n🎁 Licuadora \(código /)
   assert.doesNotMatch(avisos[0].texto, /por definir/)
   await turno(m, jid, 'Gracias', [textoIA('¡A ti!')])
   assert.equal(alGrupo(salida, grupo).length, 1, 'sin datos nuevos no se repite')
   assert.equal(estados(llamadas, 'appointment_scheduled').length, 1, 'la cita no se duplica')
 })
 
-test('A05 (3) Impact: la pareja no contesta → la cita ya estaba avisada; a las 2 h sale el cierre y el aviso se actualiza con «no contestó»', async () => {
+test('A05 (3) Impact: la pareja no contesta → la cita ya estaba avisada; a las 2 h sale el cierre; el registro dice «no contestó» y el aviso corto no se reenvía', async () => {
   const { jid, m, salida, llamadas, grupo } = await agendaConDireccion(IMPACT, '15550919005')
   assert.equal(alGrupo(salida, grupo).length, 1, 'avisada desde que agendó')
   // pasan 2 h y media sin respuesta (el reloj del historial se corre hacia atrás)
@@ -208,9 +208,8 @@ test('A05 (3) Impact: la pareja no contesta → la cita ya estaba avisada; a las
   await vaciarCrm()
   const cita = almacen.listarCitas().find(c => c.chatId === jid)
   assert.equal(salida.enviados.at(-1), pareja.textoCierrePareja(cita, 'es'))
-  const avisos = alGrupo(salida, grupo)
-  assert.equal(avisos.length, 2)
-  assert.match(avisos[1].texto, /👫 Pareja en la cita: no contestó/)
+  // «no contestó» no es un detalle de la conversación: el aviso corto no cambia, no se reenvía
+  assert.equal(alGrupo(salida, grupo).length, 1)
   assert.equal(leads(llamadas, jid).at(-1).body.answers.pareja_en_cita, 'No contestó')
   assert.equal(almacen.listarCitas().filter(c => c.chatId === jid).length, 1)
 })
