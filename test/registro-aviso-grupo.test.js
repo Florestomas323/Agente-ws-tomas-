@@ -208,9 +208,12 @@ test('P02: condición única del aviso al grupo — qué cuenta como cita comple
   assert.deepEqual(faltaParaAvisoGrupo({ ...base, ciudad: '' }, { ...chat, ciudad: '', codigoPostal: '' }), ['ciudad o código postal'])
   assert.deepEqual(faltaParaAvisoGrupo({ ...base, ciudad: '' }, { ...chat, ciudad: '' }), [], 'con el código postal basta')
   assert.deepEqual(faltaParaAvisoGrupo({ ...base, inicio: 'mañana' }, chat), ['fecha y hora'])
-  assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: { opcion: 'ruleta' } }), ['regalo'], 'eligió ruleta pero aún no gira: falta el premio')
-  assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: { opcion: 'sin_elegir' } }), ['regalo'])
-  assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: null }), ['regalo'])
+  // regla de Tomás (2026-12-20): con dirección + fecha y hora (y nombre, teléfono, ciudad/ZIP) basta;
+  // el regalo y la respuesta de la pareja ya no lo frenan (si llegan después, se actualiza el aviso)
+  assert.deepEqual(faltaParaAvisoGrupo({ ...base, direccion: '' }, chat), ['dirección'])
+  assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: { opcion: 'ruleta' } }), [], 'ruleta sin girar: igual se avisa')
+  assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: { opcion: 'sin_elegir' } }), [])
+  assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: null }), [])
   assert.deepEqual(faltaParaAvisoGrupo(base, { ...chat, eleccionRegalo: { opcion: 'ruleta' }, regalo: { nombre: 'Licuadora', codigo: 'ABC234', origen: 'ruleta' } }), [])
   assert.equal(regaloDeCita({ regalo: { nombre: 'Licuadora', codigo: 'ABC234' } }), 'Licuadora (código ABC234)')
   assert.notDeepEqual(faltaParaAvisoGrupo({ ...base, estado: 'cancelada' }, chat), [], 'cancelada: no')
@@ -218,7 +221,7 @@ test('P02: condición única del aviso al grupo — qué cuenta como cita comple
   assert.notDeepEqual(faltaParaAvisoGrupo(null, chat), [])
 })
 
-test('P03 Impact: cita sin regalo → ningún aviso (ni grupo ni Tomás); al volver con su premio, un solo aviso al grupo', async () => {
+test('P03 Impact: cita con dirección y hora pero sin regalo → aviso al grupo en ese momento («por definir»); al volver con su premio, el aviso se actualiza una vez', async () => {
   almacen._reiniciarParaPruebas()
   ajustes.ofertas = []
   ajustes.ruletaUrl = '' // ruleta sin URL: la compuerta no traba la cita, pero el regalo queda pendiente
@@ -236,22 +239,26 @@ test('P03 Impact: cita sin regalo → ningún aviso (ni grupo ni Tomás); al vol
     textoIA('¡Listo, quedó tu cita!')
   ])
   assert.equal(almacen.listarCitas().filter(c => c.chatId === jid).length, 1)
-  assert.equal(conGrupo(salida).length, 0, 'cita incompleta: nada al grupo')
-  assert.deepEqual(salida.avisos, [], 'cita incompleta: nada a nadie (queda en Royal Sales IA)')
+  let grupo = alGrupo(salida, GRUPO_IMPACT)
+  assert.equal(grupo.length, 1, 'con dirección y hora ya se avisa al grupo')
+  assert.match(grupo[0].texto, /Nueva cita agendada/)
+  assert.match(grupo[0].texto, /Su regalo: por definir/)
+  assert.equal(salida.avisos.length, 1)
 
-  // vuelve de la ruleta con su premio: ahora la cita está completa → un aviso al grupo
+  // vuelve de la ruleta con su premio: el aviso se reenvía actualizado (misma cita, sin duplicar)
   iaFalsa([textoIA('¡Felicidades! Tu regalo te lo entregamos en tu cita.')])
   await turno(m, jid, `Hola, participé en la ruleta y gané: Licuadora (código ${ruleta.codigoRuleta(tel)}). Quiero agendar mi cita para recibir mi regalo.`)
-  const grupo = alGrupo(salida, GRUPO_IMPACT)
-  assert.equal(grupo.length, 1)
-  assert.match(grupo[0].texto, /Cita lista/)
-  assert.match(grupo[0].texto, /Su regalo: Licuadora \(código /)
-  assert.match(grupo[0].texto, /Luis Prueba/)
-  assert.equal(salida.avisos.length, 1, 'el premio en sí no se avisa: solo la cita lista al grupo')
+  grupo = alGrupo(salida, GRUPO_IMPACT)
+  assert.equal(grupo.length, 2)
+  assert.match(grupo[1].texto, /Cita actualizada/)
+  assert.match(grupo[1].texto, /Su regalo: Licuadora \(código /)
+  assert.match(grupo[1].texto, /Luis Prueba/)
+  assert.equal(almacen.listarCitas().filter(c => c.chatId === jid).length, 1, 'la misma cita')
+  assert.equal(salida.avisos.length, 2, 'el premio en sí no se avisa: solo la actualización al grupo')
   assert.deepEqual(personales(salida), [])
   // otro mensaje no lo repite
   await turno(m, jid, 'Gracias', [textoIA('¡A ti!')])
-  assert.equal(alGrupo(salida, GRUPO_IMPACT).length, 1, 'una sola vez')
+  assert.equal(alGrupo(salida, GRUPO_IMPACT).length, 2, 'sin datos nuevos no se reenvía')
 })
 
 test('P04 APC: la cancelación de una cita ya avisada no avisa a nadie (ni al grupo ni a Tomás)', async () => {

@@ -187,10 +187,10 @@ export function regaloDeCita (chat) {
 }
 
 /**
- * ÚNICA condición para avisar al grupo de WhatsApp: una cita presencial agendada con TODOS sus
- * datos. Devuelve lo que falta ([] = está completa y se puede avisar al grupo).
- * Nombre, teléfono, ciudad o código postal, fecha y hora de la cita agendada y su regalo; la
- * dirección va si la hay (la cita presencial ya la exige al agendarse).
+ * ÚNICA condición para avisar al grupo de WhatsApp: una cita presencial agendada con nombre,
+ * teléfono, ciudad o código postal, dirección completa y fecha y hora. Con eso BASTA (regla de
+ * Tomás del 2026-12-20): no se espera la respuesta de la pareja ni el regalo ni ningún otro dato;
+ * lo que llegue después actualiza el aviso (actualizarAvisoGrupo). Devuelve lo que falta ([] = se avisa).
  */
 export function faltaParaAvisoGrupo (cita, chat) {
   const falta = []
@@ -199,10 +199,13 @@ export function faltaParaAvisoGrupo (cita, chat) {
   if (!String(cita.nombre || chat?.nombreReal || '').trim()) falta.push('nombre')
   if (String(cita.telefono || chat?.telefono || '').replace(/\D/g, '').length < 7) falta.push('teléfono')
   if (!(cita.ciudad || cita.codigoPostal || chat?.ciudad || chat?.codigoPostal)) falta.push('ciudad o código postal')
+  if (!String(cita.direccion || '').trim()) falta.push('dirección')
   if (!cita.inicio || !DateTime.fromISO(cita.inicio).isValid) falta.push('fecha y hora')
-  if (!regaloDeCita(chat)) falta.push('regalo')
   return falta
 }
+
+/** Lo que contestó sobre la pareja, para el aviso al grupo y Royal Sales IA */
+export const textoPareja = (chat) => ({ si: 'sí estará', no: 'no estará', sin_respuesta: 'no contestó' })[chat?.pareja?.estado] || ''
 
 /**
  * @param {object} io
@@ -289,11 +292,14 @@ export function crearManejador (io) {
   const crmAhora = () => procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
 
   /** Texto de la cita completa (el que recibe el grupo) */
-  const textoCitaLista = (c, ch, jid, encabezado = '🗓️ *Nueva cita agendada*') =>
-    `${encabezado}\n${c.nombre || ch.nombreReal}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
+  /** Cuerpo del aviso de cita (sin encabezado): es lo que se compara para saber si hay datos nuevos */
+  const cuerpoCita = (c, ch, jid) =>
+    `${c.nombre || ch.nombreReal}\n${formatoCita(c)}\n${modalidadTexto(c)}` +
     `\n👤 Atiende: ${FRASE_DISTRIBUIDOR}` +
     `\n📱 ${numeroBonito(c.telefono || tel(ch, jid))}` + (c.notas ? `\n📝 ${c.notas}` : '') +
-    `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + `\n🎁 Su regalo: ${regaloDeCita(ch)}` + etiquetaRegalo(ch) + (ch.anuncio ? `\n📢 ${ch.anuncio}` : '')
+    `\n${etiquetaZona(ch)}` + etiquetaOferta(ch) + `\n🎁 Su regalo: ${regaloDeCita(ch) || 'por definir'}` + etiquetaRegalo(ch) +
+    (textoPareja(ch) ? `\n👫 Pareja en la cita: ${textoPareja(ch)}` : '') + (ch.anuncio ? `\n📢 ${ch.anuncio}` : '')
+  const textoCitaLista = (c, ch, jid, encabezado = '🗓️ *Nueva cita agendada*') => `${encabezado}\n${cuerpoCita(c, ch, jid)}`
 
   /**
    * Aviso al grupo de la zona: SOLO si faltaParaAvisoGrupo() no encuentra nada que falte, y una
@@ -309,17 +315,41 @@ export function crearManejador (io) {
       console.log(`[AVISO-GRUPO] ${idPrivado(jid)} cita=${c.id} sin_aviso falta=${falta.join('|')}`)
       return false
     }
-    actualizarCita(c.id, { avisoGrupo: Date.now() }) // antes de enviar: nunca dos avisos de la misma cita
+    // antes de enviar: nunca dos avisos de la misma cita; el cuerpo queda para comparar después
+    actualizarCita(c.id, { avisoGrupo: Date.now(), avisoGrupoTexto: cuerpoCita(c, ch, jid) })
     console.log(`[AVISO-GRUPO] ${idPrivado(jid)} cita=${c.id} enviado`)
     await avisarZona(ch, textoCitaLista(c, ch, jid, encabezado), { modalidad: c.modalidad, nombres: [c.nombre], alGrupo: true })
       .catch(e => console.error('Aviso de cita al grupo falló', e.message))
     return true
   }
 
-  /** Si una cita ya agendada se completó después (llegó su regalo, su ciudad…), ahora sí va al grupo */
+  /**
+   * Si una cita ya agendada se completó después (llegó su ciudad…), ahora sí va al grupo; y si ya se
+   * avisó y después llegó información nueva (la respuesta de la pareja, el regalo, otro dato), se
+   * reenvía al grupo el aviso actualizado y se edita el MISMO registro en Royal Sales IA.
+   */
   async function revisarCitasListas (jid) {
     for (const c of citasVigentes(jid)) {
       if (c.modalidad !== 'meet' && !c.avisoGrupo && c.avisoCita) await avisarCitaLista(jid, c, '✅ *Cita lista* (ya tiene todos sus datos)')
+    }
+    await actualizarAvisoGrupo(jid)
+  }
+
+  async function actualizarAvisoGrupo (jid) {
+    const ch = obtenerChat(jid)
+    if (!ch) return
+    for (const c of citasVigentes(jid)) {
+      if (c.modalidad === 'meet' || !c.avisoGrupo) continue
+      const cuerpo = cuerpoCita(c, ch, jid)
+      // citas avisadas antes de esta regla: se toma su estado actual como punto de partida
+      if (!c.avisoGrupoTexto) { actualizarCita(c.id, { avisoGrupoTexto: cuerpo }); continue }
+      if (cuerpo === c.avisoGrupoTexto) continue
+      actualizarCita(c.id, { avisoGrupoTexto: cuerpo, avisoGrupoActualizado: Date.now() })
+      console.log(`[AVISO-GRUPO] ${idPrivado(jid)} cita=${c.id} actualizado`)
+      await avisarZona(ch, `🔄 *Cita actualizada* (llegó información nueva)\n${cuerpo}`, { modalidad: c.modalidad, nombres: [c.nombre], alGrupo: true })
+        .catch(e => console.error('Aviso de cita actualizada al grupo falló', e.message))
+      sincronizarProspecto(jid) // el mismo registro (mismo externalId): se completa, no se duplica
+      crmAhora()
     }
   }
 
@@ -466,6 +496,8 @@ export function crearManejador (io) {
         const ch = obtenerChat(jid)
         const h = ch?.historial || []
         const resp = respuestaPareja(h)
+        // lo que contestó queda en su registro y en el aviso al grupo (sin bloquear nada)
+        if (['si', 'no', 'sin_respuesta'].includes(resp)) crearOActualizarChat(jid, { pareja: { estado: resp, t: Date.now() } })
         const pregunta = mensajesPendientes(h).some(m => String(m.texto || '').includes('?'))
         const cita = citasVigentes(jid).find(c => c.modalidad === 'presencial')
         if (llevaCierre(resp) && !ch?.cierrePareja?.enviado && !r.cancelada && !pregunta && cita) {
@@ -639,7 +671,8 @@ export function crearManejador (io) {
         { pideUnaPersona: true, nombres: [ch.nombreReal, ch.nombre].filter(Boolean) }
       ).catch(e => console.error('Aviso de «pide una persona» falló', e.message))
     }
-    if (r.ubicacion || r.eleccionRegalo || r.nombre) await revisarCitasListas(jid)
+    // se completó una cita pendiente, o llegó un dato nuevo para una cita ya avisada
+    await revisarCitasListas(jid)
     if (crm) crmAhora()
   }
 
@@ -1027,7 +1060,7 @@ export function crearManejador (io) {
       const presencial = cita?.modalidad === 'presencial' ? cita : null
       console.log(`[PAREJA] ${idPrivado(id)} sin_respuesta cita=${presencial ? (r?.cita ? 'agendada_ahora' : 'ya_agendada') : (cita ? 'meet' : 'no_agendada')}`)
       // una sola vez: si no se pudo agendar, después siguen los seguimientos normales
-      crearOActualizarChat(id, { cierrePareja: { t: Date.now(), motivo: 'sin_respuesta', enviado: false } })
+      crearOActualizarChat(id, { cierrePareja: { t: Date.now(), motivo: 'sin_respuesta', enviado: false }, pareja: { estado: 'sin_respuesta', t: Date.now() } })
       const ahoraChat = obtenerChat(id)
       if (presencial && ahoraChat.estado === 'prospecto' && ahoraChat.historial.at(-1)?.t === ult.t) {
         const sigue = () => obtenerChat(id)?.estado === 'prospecto' && obtenerChat(id).historial.at(-1)?.rol === 'bot'
@@ -1038,8 +1071,10 @@ export function crearManejador (io) {
           console.log(`[PAREJA] cierre enviado a ${idPrivado(id)}`)
         }
       }
-      // la cita recién agendada avisa al grupo y va al CRM como cualquier otra
+      // la cita recién agendada avisa al grupo y va al CRM como cualquier otra; si ya estaba avisada,
+      // el aviso se actualiza con «no contestó» lo de la pareja
       if (r) await despuesDeResponder(id, r)
+      else await revisarCitasListas(id)
     } catch (e) {
       console.error('No pude enviar el cierre de la pareja', idPrivado(id), e.message)
     } finally {

@@ -180,18 +180,21 @@ Si el prospecto deja de contestar a mitad del flujo (Sofía fue la última en es
 
 Cada marca se envía una sola vez (`seguimiento.h` guarda la última enviada). Si varias marcas ya vencieron (por ejemplo, el servicio estuvo apagado), sale una sola. Si contesta, la cuenta vuelve a empezar desde su nuevo mensaje. No hay seguimiento si ya tiene una cita (o la canceló), si dijo que no le interesa o si lo atiende una persona. En los logs queda `[SEGUIMIENTO] <chat abreviado> n=<n> marca=<h>h …`.
 
-## Avisos al grupo de WhatsApp: solo la cita completa
-El grupo del workspace (`avisarGrupo` de la zona) recibe **un solo aviso por cita**, y solo cuando la cita está **completa**. La única condición vive en `faltaParaAvisoGrupo()` (`manejador.js`) y se revisa justo antes de avisar. La cita tiene que ser **presencial y agendada**, con:
+## Avisos al grupo de WhatsApp: en cuanto hay dirección y fecha y hora
+Regla de Tomás del 2026-12-20. El grupo del workspace (`avisarGrupo` de la zona) recibe el aviso **en cuanto Sofía agenda**. La única condición vive en `faltaParaAvisoGrupo()` (`manejador.js`) y se revisa justo antes de avisar. La cita tiene que ser **presencial y agendada**, con:
 - nombre;
 - teléfono;
 - ciudad o código postal;
-- fecha y hora;
-- su regalo: el premio de la ruleta o del juego, el premio sorpresa o, en campañas con mecánica propia, la promoción.
+- dirección completa;
+- fecha y hora.
 
-La dirección va en el aviso. Una vez enviado, la cita queda marcada (`avisoGrupo`) y no se repite.
-- Si la cita se agenda incompleta (por ejemplo, eligió la ruleta y todavía no vuelve con su premio), le llega a Tomás y a los números de la zona con lo que falta. El grupo recibe «✅ Cita lista» en cuanto se complete.
-- Si se cambia de fecha, la cita nueva vuelve a pasar por la misma condición.
-- Prospecto nuevo, nombre, ubicación, elección de regalo, enlace de la ruleta, premio, confirmación, cancelación, recordatorios, «pasar a una persona» y límite de mensajes: **nunca al grupo**.
+Con eso **basta**. No se espera la respuesta de la pareja, ni el regalo, ni ningún otro dato. Si todavía no hay regalo, el aviso dice «🎁 Su regalo: por definir».
+- **Datos que llegan después** (la respuesta de la pareja, el premio de la ruleta, otro dato): se reenvía al grupo «🔄 *Cita actualizada* (llegó información nueva)» con todo completo. El registro de Royal Sales IA se edita con el mismo `externalId`, sin duplicar el prospecto. La cita tampoco se vuelve a crear: el evento `appointment_scheduled` sale una sola vez.
+- **Cómo sabe que hay datos nuevos:** se guarda el texto del aviso en `avisoGrupoTexto` y se compara después de cada respuesta. Si no hay nada nuevo, no se reenvía.
+- **La respuesta de la pareja** queda en el aviso («👫 Pareja en la cita: sí estará / no estará / no contestó») y en la ficha (`pareja_en_cita`).
+- **En el flujo de Sofía**, la pregunta de la pareja va **después** de agendar (paso 7) y nunca frena la cita.
+- Si la cita se agenda sin dirección, no va al grupo hasta tenerla. Si se cambia de fecha, la cita nueva vuelve a pasar por la misma condición.
+- Prospecto nuevo, nombre, ubicación, elección de regalo, enlace de la ruleta, premio, confirmación, cancelación, recordatorios, «pasar a una persona» y límite de mensajes: **nunca generan un aviso propio al grupo**. Si la cita ya se avisó, el premio o la pareja solo actualizan ese aviso.
 
 ### Avisos personales apagados (Impact y APC)
 Con `"avisosPersonales": false` (en `ajustes.qa.json` y `ajustes.apc.json`), Sofía **no manda ningún aviso personal por WhatsApp**: ni a Tomás (`NUMERO_AVISOS` o «Mis notas»), ni a los números `avisarA` de las zonas, que además quedaron vacíos. No sale ningún aviso de prospecto nuevo, nombre, ubicación, elección de regalo, premio, cita incompleta, confirmación, cancelación, recordatorio, «no le interesa», límite de mensajes, resumen al tomar un chat ni errores (salvo la excepción de abajo). Tampoco el aviso de «no encontré el grupo»: ese queda en el log.

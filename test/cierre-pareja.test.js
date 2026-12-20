@@ -260,9 +260,9 @@ test('K08 (3) Impact y APC — responde que SÍ estará: el flujo sigue como hoy
   }
 })
 
-test('K09: negocio.md (repertorio de Impact y APC) trae la regla en el paso 6, con el mensaje en español e inglés', () => {
+test('K09: negocio.md (repertorio de Impact y APC) trae la regla en el paso 7 (después de agendar), con el mensaje en español e inglés', () => {
   const md = readFileSync(new URL('../negocio.md', import.meta.url), 'utf8')
   assert.ok(md.includes('"No pasa nada 😊 Nos vemos el [día] a las [hora] para entregarte tu regalo, y junto con el regalo te damos una información sobre la salud y te mostramos nuestro nuevo catálogo, sin ningún compromiso. ¡Gracias!"'))
   assert.match(md, /No problem 😊 See you on \[day\] at \[time\]/)
-  assert.match(md, /paso 6: no insistas y cierra/)
+  assert.match(md, /paso 7: no insistas y cierra/)
 })

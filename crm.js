@@ -53,6 +53,8 @@ export function origenUtm (chat) {
 const corto = (v, n = 500) => String(v ?? '').slice(0, n)
 const modalidadTexto = (c) => c.modalidad === 'meet' ? 'Google Meet' : 'Presencial'
 
+const PAREJA = { si: 'Sí estará', no: 'No estará', sin_respuesta: 'No contestó' }
+
 /** Respuestas que se ven en la ficha del prospecto en Royal Sales IA */
 function respuestasDe (chat, zona) {
   const oferta = ofertaPorId(chat.oferta)
@@ -68,7 +70,8 @@ function respuestasDe (chat, zona) {
     ...(chat.eleccionRegalo ? { eleccion_regalo: textoEleccion(chat.eleccionRegalo.opcion) } : {}),
     ...(chat.eleccionRegalo?.opcion === 'ruleta' ? { codigo_ruleta: codigoRuleta(telefonoRuleta(chat)) } : {}),
     ...(chat.regalo ? { regalo_obtenido: chat.regalo.nombre + (chat.regalo.codigo ? ` (${chat.regalo.codigo})` : '') } : {}),
-    ...(chat.regalo?.origen === 'ruleta' ? { premio_ruleta: chat.regalo.nombre, codigo_premio_ruleta: chat.regalo.codigo || '' } : {})
+    ...(chat.regalo?.origen === 'ruleta' ? { premio_ruleta: chat.regalo.nombre, codigo_premio_ruleta: chat.regalo.codigo || '' } : {}),
+    ...(PAREJA[chat.pareja?.estado] ? { pareja_en_cita: PAREJA[chat.pareja.estado] } : {})
   }
   return Object.fromEntries(Object.entries(r).filter(([, v]) => v).map(([k, v]) => [k, corto(v)]))
 }

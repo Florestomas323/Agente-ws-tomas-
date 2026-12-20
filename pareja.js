@@ -87,7 +87,9 @@ const EJEMPLO = 'No pasa nada 😊 Nos vemos el [día] a las [hora] para entrega
 export function notaPareja (historial = [], { tieneCita = false, cerrado = false } = {}) {
   if (cerrado) return 'Ya le enviaste el mensaje final de confirmación de su cita: no le vuelvas a preguntar por su pareja ni insistas con nada; si escribe, contesta lo que pregunte y despídete con amabilidad.'
   const r = respuestaPareja(historial)
-  if (!r || r === 'si') return ''
+  if (!r) return ''
+  // la pareja nunca frena la cita: si dijo que sí y aún no estaba agendada, se agenda ya
+  if (r === 'si') return tieneCita ? '' : 'AHORA: dijo que su pareja sí estará. Si su cita todavía no está agendada y ya tienes la dirección y la fecha y hora, agéndala ya con agendar_cita (en notas: estará la pareja) y confírmasela.'
   const agenda = tieneCita ? '' : 'Si su cita todavía no está agendada, agéndala YA con agendar_cita con el día, la hora y la dirección que ya acordaron (consulta antes ese horario con consultar_disponibilidad con fecha y hora) y pon en notas que la pareja no estará. '
   const que = r === 'no' ? 'contestó que su pareja NO podrá estar' : r === 'otro' ? 'no contestó si su pareja podrá estar (habló de otra cosa)' : 'no contestó si su pareja podrá estar'
   return `AHORA: le preguntaste si su pareja podrá estar en la cita y ${que}. NO insistas ni vuelvas a preguntar por la pareja, y no pongas en riesgo la cita. ${agenda}` +

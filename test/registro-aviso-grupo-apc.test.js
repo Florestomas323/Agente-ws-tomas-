@@ -151,3 +151,40 @@ test('P11 APC (servicio royal-cita-ia-apc): no contesta si su pareja podrá esta
   assert.deepEqual(enviados, [pareja.textoCierrePareja(cita, 'es')])
   assert.match(enviados[0], /^No pasa nada 😊 Nos vemos el lunes \d+ de \w+ a las 6:00 p\. m\./)
 })
+
+test('P12 APC (servicio royal-cita-ia-apc): con dirección + fecha y hora se avisa al grupo sin esperar a la pareja; su «no» actualiza el aviso y el mismo registro', async () => {
+  almacen._reiniciarParaPruebas()
+  const JID = '15550909012@s.whatsapp.net'
+  const llamadas = fetchFalso(() => ({ status: 200, body: { success: true, prospectId: 'L-APC12' } }))
+  const avisos = []
+  const enviados = []
+  const m = crearManejador({ enviarTexto: async (j, t) => { enviados.push(t) }, escribiendo: async () => {}, dormir: async () => {}, avisar: async (texto, extras = [], grupos = []) => { avisos.push({ texto, grupos }) }, esIdDelBot: () => false, esChatPropio: () => false, conectado: () => true })
+  almacen.crearOActualizarChat(JID, { estado: 'prospecto', telefono: '15550909012', nombreReal: 'Rosa Prueba', zona: 'georgia', ciudad: 'Norcross', estadoUS: 'GA', codigoPostal: '30071', aceptoDemo: Date.now() })
+  const libre = calendario.consultarDisponibilidad({ zona: zonas.zonaPorId('georgia'), modalidad: 'presencial', tzCliente: 'America/New_York' })
+  let n = 0
+  const turno = async (texto, respuestas) => {
+    iaFalsa(respuestas)
+    await m.procesar(mensaje({ jid: JID, id: 'p12' + (++n), texto, nombre: 'Perfil WA' }), 'notify')
+    await m.contestar(JID)
+    await vaciarCrm()
+  }
+  m.asegurarWorkspace(JID) // como al llegar su primer mensaje: el chat queda en el workspace de APC
+  // eleccionRegalo sin elegir: el regalo ya no frena el aviso
+  almacen.crearOActualizarChat(JID, { eleccionRegalo: { opcion: 'sin_elegir', t: Date.now() } })
+  await turno('El primero, 5 Calle Dos, Norcross GA 30071', [
+    herramienta('agendar_cita', { modalidad: 'presencial', nombre: 'Rosa Prueba', inicio: libre.sugerencias[0].inicio, direccion: '5 Calle Dos, Norcross GA 30071', ciudad: 'Norcross' }),
+    textoIA('¡Listo, quedó tu cita! ¿Tu esposo podrá estar presente en la cita? 😊')
+  ])
+  const grupo = () => avisos.filter(a => a.grupos.includes('apc Millenium group'))
+  assert.equal(grupo().length, 1, 'aviso al grupo en cuanto agenda')
+  assert.match(grupo()[0].texto, /Su regalo: por definir/)
+  await turno('No, él no va a poder', [textoIA('¿Seguro? Lo ideal es que estén los dos.')])
+  assert.match(enviados.at(-1), /^No pasa nada 😊 Nos vemos el /)
+  assert.equal(grupo().length, 2)
+  assert.match(grupo()[1].texto, /Cita actualizada[\s\S]*Pareja en la cita: no estará/)
+  assert.equal(almacen.listarCitas().filter(c => c.chatId === JID).length, 1)
+  const ls = llamadas.filter(l => l.url.endsWith('/api/website/leads'))
+  assert.ok(ls.every(l => l.body.externalId === 'wa:' + JID))
+  assert.equal(ls.at(-1).body.answers.pareja_en_cita, 'No estará')
+  assert.equal(llamadas.filter(l => l.url.endsWith('/leads/status') && l.body.event === 'appointment_scheduled').length, 1)
+})

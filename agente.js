@@ -192,7 +192,7 @@ function instruccionRegresoRuleta (chat, citas) {
     : !chat.ciudad
       ? 'confirma su ciudad y código postal con guardar_ubicacion y, con eso, propón dos horarios'
       : 'usa consultar_disponibilidad (presencial) y propónle las dos sugerencias concretas para la visita en su casa'
-  return base + pidio + `Celébralo en UNA frase corta y, en ese MISMO mensaje, pasa directo a la cita: ${paso}. No te quedes solo celebrando; sigue los pasos normales de la cita (dirección completa recién al aceptar un horario, pareja si es posible, agendar_cita). Si de verdad no puede presencial o vive fuera de las zonas, ofrece Google Meet y dile que el regalo se lo enviamos a su casa después de la videollamada.`
+  return base + pidio + `Celébralo en UNA frase corta y, en ese MISMO mensaje, pasa directo a la cita: ${paso}. No te quedes solo celebrando; sigue los pasos normales de la cita (dirección completa recién al aceptar un horario, agendar_cita en cuanto tengas dirección y horario, y después la pareja si es posible). Si de verdad no puede presencial o vive fuera de las zonas, ofrece Google Meet y dile que el regalo se lo enviamos a su casa después de la videollamada.`
 }
 
 /**
@@ -623,7 +623,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     const sigue = o && !chat.experienciaEnviada ? ` Después de confirmarle la cita, usa enviar_experiencia para mandarle el enlace de "${o.nombre}".` : ''
     return modalidad === 'meet'
       ? { agendada: true, modalidad: 'meet', cuando, enlaceMeet: r.cita.meetEnlace || null, nota: (r.cita.meetEnlace ? 'Comparte el enlace de Google Meet con el cliente.' : 'Dile que le enviarán el enlace de Google Meet antes de la cita.') + ' En la confirmación di la frase de la entrega del regalo con la breve información de salud y la demostración sin compromiso, y que el regalo se lo enviamos a su casa después de la videollamada.' + sigue }
-      : { agendada: true, modalidad: 'presencial', cuando, direccion: r.cita.direccion, nota: ('Confírmale día, hora y dirección, y di por primera vez: "Con la entrega de tu regalo premium para tu cocina te daremos una breve información de salud y una demostración de nuestros productos, sin compromiso."' + sigue) }
+      : { agendada: true, modalidad: 'presencial', cuando, direccion: r.cita.direccion, nota: ('Confírmale día, hora y dirección, y di por primera vez: "Con la entrega de tu regalo premium para tu cocina te daremos una breve información de salud y una demostración de nuestros productos, sin compromiso."' + (obtenerChat(chat.id)?.pareja ? '' : ' Al final, pregúntale con suavidad si su pareja podrá estar presente (la cita ya quedó: su respuesta no la frena).') + sigue) }
   }
 
   if (nombre === 'reprogramar_cita') {
