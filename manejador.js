@@ -8,7 +8,8 @@ import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano } from './calendario.js'
 import {
   obtenerChat, crearOActualizarChat, agregarAlHistorial, contarRespuesta, botActivo, marcarConocidos,
-  listarCitas, actualizarCita, listarChats, yaProcesado, registrarCodigoRegalo, fijarWorkspace
+  listarCitas, actualizarCita, listarChats, yaProcesado, registrarCodigoRegalo, fijarWorkspace,
+  eliminarChat as borrarChat, olvidarEliminado
 } from './almacen.js'
 import {
   zonaDesdeAnuncio, zonaPorId, numerosDeZona, gruposDeZona, nombreEstado, hayZonas, ofertaDesde, ofertaPorId, numeroBonito
@@ -653,6 +654,8 @@ export function crearManejador (io) {
     if (yaProcesado(msg.key.id)) { console.log('[DECISION] ignorado ya-procesado ' + idPrivado(jid)); return }
     const segundos = Number(msg.messageTimestamp || 0)
     const cuando = segundos ? Math.min(segundos * 1000, Date.now()) : Date.now()
+    // un mensaje nuevo en un chat eliminado desde Royal: vuelve a entrar como chat nuevo
+    if (!obtenerChat(jid)) olvidarEliminado(jid)
 
     // ---- Mensajes enviados desde tu número ----
     if (msg.key.fromMe) {
@@ -833,6 +836,27 @@ export function crearManejador (io) {
     // registro progresivo: un chat activado a mano también entra (o se pone al día) en Royal Sales IA
     if (chat?.estado === 'prospecto') { sincronizarProspecto(jid); crmAhora() }
     if (chat?.estado === 'prospecto' && ultimo?.rol === 'cliente' && botActivo()) programarRespuesta(jid)
+  }
+
+  /**
+   * Retomar (desde Royal Sales IA o el panel): devuelve el chat a Sofía con su
+   * historial intacto, así que sigue desde donde quedó. Si el último mensaje es
+   * del cliente, contesta ya; si no, espera a que el cliente escriba.
+   */
+  function retomarChat (jid) {
+    crearOActualizarChat(jid, { estado: 'prospecto', pausadoHasta: null, pideInfo: null })
+    contestarAhora(jid)
+  }
+
+  /** ¿Sofía está escribiendo/contestando este chat justo ahora? (no se borra a medias) */
+  const ocupado = (jid) => ocupados.has(jid)
+
+  /** Eliminar: cancela cualquier respuesta programada y borra el chat */
+  function eliminarChat (jid) {
+    clearTimeout(temporizadores.get(jid))
+    temporizadores.delete(jid)
+    pendientes.delete(jid)
+    return borrarChat(jid)
   }
 
   /** Cuando tomas un chat desde la app (Pausar): Sofía se calla y te llega el resumen */
@@ -1031,5 +1055,5 @@ export function crearManejador (io) {
     await procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
   }
 
-  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, revisarRecordatorios, revisarSeguimientos, revisarTodo, asegurarWorkspace }
+  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, retomarChat, eliminarChat, ocupado, revisarRecordatorios, revisarSeguimientos, revisarTodo, asegurarWorkspace }
 }

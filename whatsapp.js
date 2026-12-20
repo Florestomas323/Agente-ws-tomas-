@@ -261,6 +261,15 @@ export function contestarAhora (jid) { manejador.contestarAhora(jid) }
 /** Tomás toma el chat desde la app: Sofía se calla y le llega un resumen */
 export function tomarChat (jid) { manejador.tomarChat(jid) }
 
+/** Retomar desde Royal Sales IA: el chat vuelve a Sofía desde donde quedó */
+export function retomarChat (jid) { manejador.retomarChat(jid) }
+
+/** ¿Sofía está contestando este chat ahora mismo? */
+export function chatOcupado (jid) { return manejador.ocupado(jid) }
+
+/** Eliminar desde Royal Sales IA: cancela respuestas programadas y borra el chat */
+export function eliminarChat (jid) { return manejador.eliminarChat(jid) }
+
 /** Desvincula este servidor de WhatsApp (para vincular otro número) */
 export async function desvincular () {
   try { await sock?.logout() } catch {}

@@ -1,4 +1,5 @@
-// API de servicio (servidor a servidor) — Fase 1 solo lectura del módulo Chatbot.
+// API de servicio (servidor a servidor) del módulo Chatbot: lectura (GET) y dos
+// acciones sobre UN chat del workspace (POST /api/servicio/accion: retomar, eliminar).
 //
 // Royal Sales IA (Vercel) consulta estado/chats/citas del bot sin cookie de panel.
 // La clave de servicio RESUELVE el workspace en el servidor (mismo patrón que
@@ -85,4 +86,38 @@ export function respuestaVinculacion (estadoWA = {}, permitido = false) {
     codigo: !conectado && permitido ? texto(estadoWA.codigoVinculacion) : '',
     consultadoEn: new Date().toISOString()
   }
+}
+
+/** Estados en los que Sofía está callada esperando a una persona: se pueden retomar */
+export const ESTADOS_RETOMABLES = ['pausado', 'humano']
+export const ACCIONES_SERVICIO = ['retomar', 'eliminar']
+
+/**
+ * Decide si una acción de servicio puede ejecutarse sobre un chat. Puro: el
+ * panel ejecuta solo si devuelve { ok: true }.
+ *  - El chat debe ser del workspace de la clave; si no, "no existe" (404),
+ *    igual que en la lectura: no se confirma que exista un chat ajeno.
+ *  - retomar: solo chats pausados (una persona lo tomó) o pasados a humano.
+ *  - eliminar: nunca mientras Sofía está contestando ese chat, ni si tiene una
+ *    cita agendada por venir (borrarlo dejaría la cita sin su conversación ni
+ *    sus recordatorios).
+ */
+export function validarAccionServicio ({ accion, chat, workspaceId, ocupado = false, citas = [], ahora = Date.now() }) {
+  if (!ACCIONES_SERVICIO.includes(accion)) return { ok: false, status: 400, error: 'accion_invalida' }
+  if (!chat || !workspaceId || chat.workspaceId !== workspaceId) return { ok: false, status: 404, error: 'no_encontrado' }
+  if (accion === 'retomar') {
+    const estado = chat.estado === 'conocido' && chat.pideInfo ? 'pide_info' : chat.estado
+    if (!ESTADOS_RETOMABLES.includes(estado)) return { ok: false, status: 409, error: 'no_esta_pausado' }
+    return { ok: true }
+  }
+  if (ocupado) return { ok: false, status: 409, error: 'sofia_contestando' }
+  const citaPendiente = citas.some(c => c.chatId === chat.id && c.estado === 'agendada' && Date.parse(c.fin || c.inicio) > ahora)
+  if (citaPendiente) return { ok: false, status: 409, error: 'tiene_cita_agendada' }
+  return { ok: true }
+}
+
+/** Quién pidió la acción en Royal Sales IA, para la auditoría (texto corto, sin datos sensibles) */
+export function actorRoyal (valor) {
+  const limpio = texto(valor).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)
+  return 'royal:' + (limpio || 'desconocido')
 }
