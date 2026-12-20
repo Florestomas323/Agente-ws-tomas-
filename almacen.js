@@ -235,6 +235,37 @@ export function reintentarFallido (id, actor) {
   return devuelto
 }
 
+/**
+ * Al arrancar: los envíos que Royal Sales IA rechazó por la CLAVE (401/403) vuelven a la cola si la
+ * clave de su workspace cambió desde entonces (huella distinta, o fallaron antes de guardar huella).
+ * Caso real 2026-12-20: Tomas generó claves nuevas en Royal y el bot siguió con las viejas; al
+ * poner las nuevas en Railway, lo que quedó pendiente sale solo, en su orden y con el mismo eventId.
+ * Un envío de un chat cuyo workspace se corrigió por la cuenta del anuncio va a su workspace actual.
+ * @param {(workspaceId:string)=>string} huellaActual
+ * @returns {number} cuántos volvieron a la cola
+ */
+export function reintentarRechazadosPorClave (huellaActual) {
+  const volver = datos.crmFallidos
+    .filter(f => [401, 403].includes(f.status) && f.motivo === 'rechazado')
+    .filter(f => {
+      const chat = datos.chats[f.chatId]
+      const ws = chat?.workspaceId || f.workspaceId
+      const actual = huellaActual(ws)
+      return Boolean(actual) && f.huellaClave !== actual
+    })
+    .sort((a, b) => (a.fallidoEn || 0) - (b.fallidoEn || 0))
+  for (const f of volver) {
+    datos.crmFallidos = datos.crmFallidos.filter(x => x.id !== f.id)
+    const { motivo, status, ultimoError, fallidoEn, huellaClave, ...item } = f
+    const chat = datos.chats[f.chatId]
+    const corregido = chat && String(chat.workspaceFuente || '').startsWith('correccion:') && chat.workspaceAnterior?.workspaceId === item.workspaceId
+    datos.crmCola.push({ ...item, ...(corregido ? { workspaceId: chat.workspaceId } : {}), intentos: 0, proximo: 0, reintentadoPor: 'sistema', reintentadoEn: Date.now() })
+    registrarAuditoria('sistema', 'fallido_reintentado', { itemId: f.id, eventId: f.eventId, chatId: f.chatId, workspaceId: corregido ? chat.workspaceId : (f.workspaceId || null), motivoAnterior: 'clave_rechazada' })
+  }
+  if (volver.length) guardar()
+  return volver.length
+}
+
 export function descartarFallido (id, actor, nota = '') {
   const f = fallidoPorId(id)
   if (!f) return null
@@ -318,6 +349,7 @@ export function corregirWorkspaces (resolver) {
     if (r.zona !== undefined) chat.zona = r.zona || null
     // lo pendiente de este chat sale ya hacia su workspace (su prospecto se crea primero)
     for (const item of datos.crmCola) if (item.chatId === chat.id) item.workspaceId = r.workspaceId
+    for (const item of datos.crmFallidos) if (item.chatId === chat.id && item.workspaceId === anterior) item.workspaceId = r.workspaceId
     // y primero se da de alta en su workspace, con los mismos datos del chat (externalId wa:<chat>)
     datos.crmCola = datos.crmCola.filter(i => !(i.chatId === chat.id && i.tipo === 'lead' && !i.intentos))
     datos.crmCola.unshift(nuevoItem({ tipo: 'lead', chatId: chat.id, workspaceId: r.workspaceId }))

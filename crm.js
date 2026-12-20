@@ -19,6 +19,7 @@ import {
 } from './almacen.js'
 import { claveDeWorkspace, modoMultiTenant, workspacePorId, nombreWorkspace, ruteoEstricto } from './workspace.js'
 import { idPrivado } from './privado.js'
+import crypto from 'node:crypto'
 import { FRASE_DISTRIBUIDOR, sinNombresDistribuidor } from './marca.js'
 import { textoEleccion, codigoRuleta, telefonoRuleta } from './ruleta.js'
 
@@ -29,6 +30,15 @@ const ESPERAS_MIN = [1, 2, 5, 15, 30, 60, 120, 240, 480, 720]
 export const claveCrm = (workspaceId) => claveDeWorkspace(workspaceId)
 
 export const crmConfigurado = (workspaceId) => Boolean(urlBase() && claveCrm(workspaceId))
+
+/**
+ * Huella de la clave de un workspace: 12 caracteres de su SHA-256. Sirve para saber si la clave
+ * cambió desde que Royal Sales IA la rechazó, sin guardar ni mostrar la clave. '' si no hay clave.
+ */
+export function huellaClave (workspaceId) {
+  const clave = claveCrm(workspaceId)
+  return clave ? crypto.createHash('sha256').update(clave).digest('hex').slice(0, 12) : ''
+}
 
 /**
  * ¿Ya se puede mandar este chat? Basta con que tenga workspace (en multi-tenant): el prospecto
@@ -261,7 +271,9 @@ export async function procesarColaCrm (avisar) {
       }
       const intentos = item.intentos + 1
       if (esPermanente(r.status) || intentos > ESPERAS_MIN.length) {
-        moverAFallidos({ ...item, intentos }, { motivo: esPermanente(r.status) ? 'rechazado' : 'sin_reintentos', status: r.status ?? null, error: r.error })
+        // con 401/403 se guarda la huella de la clave usada: si la cambian, se reintenta solo al arrancar
+        const huella = [401, 403].includes(r.status) ? { huellaClave: huellaClave(item.workspaceId) } : {}
+        moverAFallidos({ ...item, intentos, ...huella }, { motivo: esPermanente(r.status) ? 'rechazado' : 'sin_reintentos', status: r.status ?? null, error: r.error })
         console.error('CRM ✗ a fallidos', item.tipo, item.evento || '', idPrivado(item.chatId), r.status ?? '', r.error)
         await avisar?.(`⚠️ No pude actualizar a ${quien} en Royal Sales IA (${item.tipo === 'lead' ? 'datos del prospecto' : item.evento}): ${r.error}. Quedó en "Envíos fallidos" del panel.`).catch(() => {})
       } else {

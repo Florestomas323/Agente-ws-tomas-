@@ -1,6 +1,7 @@
 // Punto de entrada: arranca el panel web y la conexión con WhatsApp.
 import { config, archivoAjustes } from './config.js'
-import { guardarYa, migrarWorkspaces, corregirWorkspaces } from './almacen.js'
+import { guardarYa, migrarWorkspaces, corregirWorkspaces, reintentarRechazadosPorClave } from './almacen.js'
+import { huellaClave } from './crm.js'
 import { iniciarPanel } from './panel.js'
 import { iniciarWhatsApp } from './whatsapp.js'
 import { modoMultiTenant, listaWorkspaces, revisarConfiguracionWorkspaces, resolverWorkspaceMigracion, correccionPorCuenta, workspacePorDefecto, revisarEntorno, ruteoEstricto } from './workspace.js'
@@ -30,6 +31,9 @@ if (migrados.chats || migrados.items) console.log(`Migración de workspaces: ${m
 // pasan a su workspace y se registran ahí con los mismos datos (etapa, código, anuncio)
 const corregidos = corregirWorkspaces(correccionPorCuenta)
 if (corregidos.length) console.log(`Corrección por cuenta del anuncio: ${corregidos.length} chats pasaron a su workspace`)
+// envíos que Royal Sales IA rechazó por la clave: si la clave del workspace cambió, salen de nuevo
+const reintentados = reintentarRechazadosPorClave(huellaClave)
+if (reintentados) console.log(`Envíos rechazados por clave que vuelven a la cola (la clave cambió): ${reintentados}`)
 purgarSesiones()
 setInterval(() => purgarSesiones(), 3600_000).unref()
 
