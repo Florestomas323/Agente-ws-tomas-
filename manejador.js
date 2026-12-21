@@ -205,10 +205,21 @@ export function faltaParaAvisoGrupo (cita, chat) {
   if (!(cita.ciudad || cita.codigoPostal || chat?.ciudad || chat?.codigoPostal)) falta.push('ciudad o código postal')
   if (!String(cita.direccion || '').trim()) falta.push('dirección')
   if (!cita.inicio || !DateTime.fromISO(cita.inicio).isValid) falta.push('fecha y hora')
-  // decisión de Tomas (2026-12-20): el aviso al grupo espera la información COMPLETA, regalo
-  // incluido (la cita en el CRM no lo espera); la respuesta de la pareja no lo frena
-  if (!regaloDeCita(chat)) falta.push('regalo')
+  // decisión de Tomas (2026-12-21 13:05 CT): el regalo NO frena el aviso; si agendó sin elegirlo,
+  // sale igual con «🎁 Su regalo: no eligió» (lineaRegalo). La respuesta de la pareja tampoco lo frena.
   return falta
+}
+
+/**
+ * Línea del regalo en el aviso al grupo: el regalo con su código, o «🎁 Su regalo: no eligió» si
+ * agendó sin elegirlo (decisión de Tomas, 2026-12-21). Si eligió la ruleta pero todavía no la giró
+ * (solo pasa sin enlace de ruleta), se dice así, para no afirmar que no eligió.
+ */
+export function lineaRegalo (chat) {
+  const r = regaloDeCita(chat)
+  if (r) return `🎁 ${r}`
+  if (chat?.eleccionRegalo?.opcion === 'ruleta') return '🎁 Su regalo: eligió la ruleta (todavía no la gira)'
+  return '🎁 Su regalo: no eligió'
 }
 
 /** Lo que contestó sobre la pareja, para el aviso al grupo y Royal Sales IA */
@@ -350,7 +361,7 @@ export function crearManejador (io) {
     `📅 ${diaYHoraCita(c, ch)}`,
     `📱 ${numeroBonito(c.telefono || tel(ch, jid))}`,
     c.modalidad === 'meet' ? `📹 Google Meet${c.meetEnlace ? ': ' + c.meetEnlace : ' (falta el enlace)'}` : `📍 ${direccionCompleta(c, ch)}`,
-    regaloDeCita(ch) ? `🎁 ${regaloDeCita(ch)}` : '',
+    c.modalidad === 'meet' ? (regaloDeCita(ch) ? `🎁 ${regaloDeCita(ch)}` : '') : lineaRegalo(ch),
     detalleCita(c, ch)
   ].filter(Boolean).join('\n')
   const textoCitaLista = (c, ch, jid, encabezado = '🗓️ *Nueva cita agendada*') => `${encabezado}\n${cuerpoCita(c, ch, jid)}`

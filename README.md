@@ -197,8 +197,9 @@ Decisión de Tomas del 2026-12-20. **La cita** se agenda (Calendar y Royal Sales
 - teléfono;
 - ciudad o código postal;
 - dirección completa;
-- fecha y hora;
-- el regalo elegido (premio de la ruleta o del juego, o el premio sorpresa).
+- fecha y hora.
+
+**El regalo no frena el aviso** (decisión de Tomas, 2026-12-21 13:05 CT, todos los workspaces): si agendó sin elegir regalo, el aviso sale igual con «🎁 Su regalo: no eligió»; si eligió la ruleta y todavía no la gira, con «🎁 Su regalo: eligió la ruleta (todavía no la gira)». Tampoco se bloquea la agenda por falta de regalo. Origen: el 2026-12-21 una cita completa de Georgia, sin regalo elegido, no llegó al grupo.
 
 **Formato (Tomas, 2026-12-20), igual en Impact y APC:** corto, una línea por dato, nada repetido:
 ```
@@ -207,12 +208,12 @@ Decisión de Tomas del 2026-12-20. **La cita** se agenda (Calendar y Royal Sales
 📅 día y hora del cliente (y la hora del grupo, si es de otra zona)
 📱 teléfono
 📍 dirección completa (con ciudad y ZIP si la dirección no los trae)
-🎁 regalo con su código, una vez
+🎁 regalo con su código, una vez (o «🎁 Su regalo: no eligió»)
 👫/📝 un detalle, solo si lo hay (si la pareja estará o no; si no, la nota de la cita)
 ```
 Sin zona, sin «atiende el distribuidor», sin el texto del anuncio y sin bloques de campaña. Los avisos que ya salieron con el formato anterior no se reenvían por el cambio (`avisoGrupoFormato`).
 
-La respuesta de la pareja no frena el aviso. Si al agendar todavía falta el regalo (por ejemplo, eligió la ruleta y aún no gira), el aviso sale una sola vez cuando llega el premio.
+La respuesta de la pareja no frena el aviso. Si el premio de la ruleta llega después de agendar, sale el aviso actualizado (abajo).
 - **Datos que llegan después** (la respuesta de la pareja, el premio de la ruleta, otro dato): se reenvía al grupo «🔄 *Cita actualizada*» con la misma plantilla corta. El registro de Royal Sales IA se edita con el mismo `externalId`, sin duplicar el prospecto. La cita tampoco se vuelve a crear: el evento `appointment_scheduled` sale una sola vez.
 - **Cómo sabe que hay datos nuevos:** se guarda el texto del aviso en `avisoGrupoTexto` y se compara después de cada respuesta. Si no hay nada nuevo, no se reenvía.
 - **La respuesta de la pareja** queda en el aviso («👫 Su pareja sí estará / no estará en la cita») y en la ficha (`pareja_en_cita`). «No contestó» solo va a la ficha: no es un dato nuevo y no reenvía el aviso.
