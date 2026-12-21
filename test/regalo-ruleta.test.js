@@ -446,7 +446,7 @@ test('G16: al recibir el regreso completo, Sofía registra el premio y va direct
     await vaciarCrm()
     assert.ok(llamadas.some(l => l.body?.answers?.premio_ruleta === chat.regalo.nombre), 'Royal Sales IA')
     const s = sis.at(-1)
-    assert.match(s, /pasa directo a la cita: usa consultar_disponibilidad \(presencial\) y propónle las dos sugerencias/)
+    assert.match(s, /pasa directo a la cita: pídele la calle y el número de su casa para agendar la entrega de su regalo \(ya tienes Dallas: no se los vuelvas a pedir\)/)
     assert.match(s, /Ya pidió agendar su cita para recibir su regalo/)
     assert.match(s, /NO le vuelvas a preguntar si quiere ruleta o premio sorpresa ni le mandes otro enlace/)
     assert.doesNotMatch(s, /Todavía no sabe cómo quiere su regalo/)
@@ -456,17 +456,17 @@ test('G16: al recibir el regreso completo, Sofía registra el premio y va direct
   }
 })
 
-test('G17: regreso sin ciudad pide ciudad y ZIP para la visita; con cita ya agendada recuerda esa cita y no agenda otra', async () => {
+test('G17: regreso sin ciudad pide de una vez la dirección completa para la entrega; con cita ya agendada recuerda esa cita y no agenda otra', async () => {
   almacen._reiniciarParaPruebas()
   ajustes.ofertas = []
   fetchFalso()
   almacen.crearOActualizarChat(JID5, { estado: 'prospecto', telefono: TEL5 })
   almacen.fijarWorkspace(JID5, { workspaceId: 'qa-alpha', fuente: 'prueba' })
-  let sis = iaFalsa([textoIA('¡Felicidades! 🎉 Para llevarte tu premio a casa, ¿en qué ciudad vives y cuál es tu código postal?')])
+  let sis = iaFalsa([textoIA('¡Felicidades! 🎉 Para agendar la entrega de tu regalo, ¿me compartes tu dirección completa (calle y número, ciudad y código postal)?')])
   const m = crearManejador(io())
   await m.procesar(mensaje({ jid: JID5, id: 'g17a', texto: REGRESO_ES('Espumador', ruleta.codigoRuleta(TEL5)) }), 'notify')
   await m.contestar(JID5)
-  assert.match(sis.at(-1), /pasa directo a la cita: pídele su ciudad y código postal/)
+  assert.match(sis.at(-1), /pasa directo a la cita: pídele de una vez su dirección completa \(calle y número, ciudad y código postal\) para agendar la entrega de su regalo, no solo la ciudad/)
   assert.doesNotMatch(sis.at(-1), /Todavía no sabe cómo quiere su regalo/)
 
   almacen.agregarCita({ id: 'cita-g17', chatId: JID5, estado: 'agendada', inicio: new Date(Date.now() + 86400_000).toISOString(), fin: new Date(Date.now() + 88800_000).toISOString(), modalidad: 'presencial', direccion: '1 Main St' })

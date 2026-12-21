@@ -41,13 +41,14 @@ const HERRAMIENTAS = [
   },
   {
     name: 'guardar_ubicacion',
-    description: 'Guarda en qué ciudad, estado y código postal vive el cliente y lo asigna a su zona. Úsala apenas sepas su ciudad (o su código postal), antes de consultar horarios. Si después dice otra ciudad, úsala de nuevo.',
+    description: 'Guarda dónde vive el cliente (ciudad, estado, código postal y, si te la dio, su dirección completa) y lo asigna a su zona. Úsala apenas sepas su ciudad (o su código postal), antes de consultar horarios. Si te da su dirección completa, pásala en "direccion". Si después dice otra ciudad u otra dirección, úsala de nuevo.',
     input_schema: {
       type: 'object',
       properties: {
         ciudad: { type: 'string', description: 'Ciudad donde vive el cliente' },
         estado: { type: 'string', description: 'Estado de EE. UU. en código de 2 letras (TX, GA, FL…). Dedúcelo de la ciudad si no lo dice.' },
         codigo_postal: { type: 'string', description: 'Código postal (ZIP) de 5 dígitos, si lo dio' },
+        direccion: { type: 'string', description: 'Dirección completa tal como la dio (calle y número, ciudad, código postal), si ya la dio' },
         zona: { type: 'string', description: 'id de la zona de la lista que le corresponde, o "ninguna"' }
       },
       required: ['ciudad', 'estado']
@@ -80,7 +81,7 @@ const HERRAMIENTAS = [
         modalidad: MODALIDAD,
         nombre: { type: 'string', description: 'Nombre del cliente' },
         inicio: { type: 'string', description: 'Copiado EXACTO del campo "inicio" que devolvió consultar_disponibilidad' },
-        direccion: { type: 'string', description: 'Solo presencial: dirección completa (calle, número, ciudad, código postal)' },
+        direccion: { type: 'string', description: 'Solo presencial: dirección completa (calle, número, ciudad, código postal). Si ya la guardaste con guardar_ubicacion, se usa esa.' },
         ciudad: { type: 'string' },
         notas: { type: 'string', description: 'Datos útiles para quien atiende: si estará la pareja, intereses, dudas, etc.' }
       },
@@ -211,21 +212,33 @@ function yaFelicito (historial = []) {
   return (historial || []).some(h => h.rol === 'bot' && /felicidades|felicitaciones|congrat/i.test(String(h.texto || '')))
 }
 
+/** ¿Ya ganó su regalo (volvió de la ruleta) o eligió el premio sorpresa? */
+export function conRegalo (chat) {
+  return Boolean(chat?.regalo || chat?.eleccionRegalo?.opcion === 'sorpresa')
+}
+
+/** ¿La dirección trae calle y número? (un ZIP o una ciudad solos no alcanzan) */
+export function direccionConCalle (d) {
+  return /\b\d{1,6}[a-z]?\s+[a-záéíóúñ]/i.test(String(d || '').replace(/\b\d{5}(-\d{4})?\b/g, ' '))
+}
+
 /**
- * Siguiente paso hacia la cita, el mismo para la ruleta y el premio sorpresa: ciudad y ZIP si faltan,
- * y dos horarios concretos (consultar_disponibilidad respeta el horario, 3 h de anticipación y 7 días).
+ * Siguiente paso hacia la cita, el mismo para la ruleta y el premio sorpresa (orden de Tomas):
+ * felicitación → dirección completa de una vez (calle y número, ciudad, ZIP) → con la dirección,
+ * dos horarios concretos (consultar_disponibilidad respeta el horario, 3 h de anticipación y 7 días).
  */
 export function pasoHaciaCita (chat) {
-  return !chat.ciudad && !chat.zona
-    ? 'pídele su ciudad y código postal para apartar la visita en su casa'
-    : !chat.ciudad
-      ? 'confirma su ciudad y código postal con guardar_ubicacion y, con eso, propón dos horarios'
-      : 'usa consultar_disponibilidad (presencial) y propónle las dos sugerencias concretas para la visita en su casa'
+  if (!direccionConCalle(chat.direccion)) {
+    return chat.ciudad
+      ? `pídele la calle y el número de su casa para agendar la entrega de su regalo (ya tienes ${chat.ciudad}${chat.codigoPostal ? ' ' + chat.codigoPostal : ''}: no se los vuelvas a pedir); cuando te la dé, guárdala con guardar_ubicacion (en direccion) y propón dos horarios`
+      : 'pídele de una vez su dirección completa (calle y número, ciudad y código postal) para agendar la entrega de su regalo, no solo la ciudad; cuando te la dé, guárdala con guardar_ubicacion (en direccion) y en ese mismo mensaje propón dos horarios con consultar_disponibilidad'
+  }
+  return 'ya tienes su dirección: usa consultar_disponibilidad (presencial) y propónle las dos sugerencias concretas para la visita en su casa'
 }
 
 function instruccionHaciaCita (chat) {
   const celebra = yaFelicito(chat.historial) ? 'Ya lo felicitaste: NO lo vuelvas a felicitar; ' : 'Celébralo en UNA frase corta y, '
-  return `${celebra}en ese MISMO mensaje, pasa directo a la cita: ${pasoHaciaCita(chat)}. Tu mensaje SIEMPRE termina con esa pregunta: nunca te quedes solo celebrando ni cierres la conversación. Sigue los pasos normales de la cita (dirección completa recién al aceptar un horario, agendar_cita en cuanto tengas dirección y horario, y después la pareja si es posible). Si de verdad no puede presencial o vive fuera de las zonas, ofrece Google Meet y dile que el regalo se lo enviamos a su casa después de la videollamada.`
+  return `${celebra}en ese MISMO mensaje, pasa directo a la cita: ${pasoHaciaCita(chat)}. Tu mensaje SIEMPRE termina con esa pregunta: nunca te quedes solo celebrando ni cierres la conversación. Orden: primero la dirección completa, luego dos horarios; en cuanto elija uno, agenda con agendar_cita con esa dirección (no se la vuelvas a pedir) y después pregunta por la pareja si es posible. Si de verdad no puede presencial o vive fuera de las zonas, ofrece Google Meet y dile que el regalo se lo enviamos a su casa después de la videollamada.`
 }
 
 /**
@@ -380,9 +393,9 @@ function sistema (chat, { seguimiento = false } = {}) {
     chat.nombreReal ? `Su nombre: ${chat.nombreReal}.` : '',
     chat.origen === 'anuncio' ? 'Este cliente llegó desde un anuncio de Facebook/Instagram.' : '',
     chat.anuncio ? `Anuncio: ${chat.anuncio}` : '',
-    chat.ciudad ? `Ubicación guardada: ${chat.ciudad}${chat.estadoUS ? ', ' + nombreEstado(chat.estadoUS) : ''}${chat.codigoPostal ? ' ' + chat.codigoPostal : ''}.` : (compuertaCita(chat, citas) ? 'Todavía no sabes dónde vive (no se lo pidas hasta pasar la compuerta del regalo).' : 'Todavía no sabes dónde vive: pregúntale su ciudad y código postal.'),
+    chat.ciudad ? `Ubicación guardada: ${chat.ciudad}${chat.estadoUS ? ', ' + nombreEstado(chat.estadoUS) : ''}${chat.codigoPostal ? ' ' + chat.codigoPostal : ''}.${direccionConCalle(chat.direccion) ? ` Dirección guardada: ${chat.direccion} (no se la vuelvas a pedir).` : ''}` : (compuertaCita(chat, citas) ? 'Todavía no sabes dónde vive (no se lo pidas hasta pasar la compuerta del regalo).' : conRegalo(chat) ? 'Todavía no sabes dónde vive: pídele de una vez su dirección completa (calle y número, ciudad y código postal).' : 'Todavía no sabes dónde vive: pregúntale su ciudad y código postal.'),
     zona && chat.ciudad ? `Zona: ${zona.nombre || zona.id}. La cita (presencial o por Meet) la atiende el ${FRASE_DISTRIBUIDOR}.` : '',
-    zona && !chat.ciudad && !compuertaCita(chat, citas) ? `Por el anuncio, parece de ${zona.nombre || zona.id}. Confirma su ciudad y código postal con guardar_ubicacion antes de consultar horarios.` : '',
+    zona && !chat.ciudad && !compuertaCita(chat, citas) ? `Por el anuncio, parece de ${zona.nombre || zona.id}. ${conRegalo(chat) ? 'Pídele su dirección completa (calle y número, ciudad y código postal) y guárdala con guardar_ubicacion' : 'Confirma su ciudad y código postal con guardar_ubicacion'} antes de consultar horarios.` : '',
     !zona && chat.ciudad && hayZonas() ? `Vive fuera de las zonas presenciales: la cita solo puede ser por Google Meet con el ${FRASE_DISTRIBUIDOR}.` : '',
     chat.aceptoDemo ? 'Ya aceptó la cita para recibir su regalo.' : '',
     citas.length ? `Este cliente YA tiene cita: ${citas.map(describir).join('; ')}.` : 'Este cliente todavía no tiene cita.',
@@ -394,7 +407,7 @@ function sistema (chat, { seguimiento = false } = {}) {
         : chat.regalo.origen === 'ruleta' ? ' ' + instruccionRegresoRuleta(chat, citas) : ' Celébralo en una frase y sigue con la coordinación de su cita. Si es por Meet, el regalo se lo enviamos a su casa después de la videollamada.') : '',
     contextoEleccionRegalo(chat, citas),
     notaMalaExperiencia(chat.historial || []),
-    notaObjecionVisita(chat.historial || [], { conRegalo: Boolean(chat.regalo || chat.eleccionRegalo?.opcion === 'sorpresa'), tieneCita: citas.length > 0 }),
+    notaObjecionVisita(chat.historial || [], { conRegalo: conRegalo(chat), tieneCita: citas.length > 0 }),
     notaPareja(chat.historial || [], { tieneCita: citas.length > 0, cerrado: Boolean(chat.cierrePareja?.enviado) })
   ].filter(Boolean).join('\n')
 
@@ -557,9 +570,8 @@ async function intentarSimple (chatId, mensajes) {
 export function revisarPasoYCompra (chat, texto, resultado = {}) {
   const problemas = []
   if (mencionaCompra(texto)) problemas.push({ tipo: 'menciona_compra', detalle: 'Nombraste la compra («compres o no» o parecido). Está prohibido: di «sin compromiso» (en inglés, «no obligation»).' })
-  const conRegalo = Boolean(chat?.regalo || chat?.eleccionRegalo?.opcion === 'sorpresa')
   const cerrado = resultado.humano || resultado.noInteresado || resultado.cancelada || chat?.estado !== 'prospecto'
-  if (conRegalo && !cerrado && !citasVigentes(chat.id).length && !compuertaCita(chat) && !/[?¿]/.test(String(texto || ''))) {
+  if (conRegalo(chat) && !cerrado && !citasVigentes(chat.id).length && !compuertaCita(chat) && !/[?¿]/.test(String(texto || ''))) {
     problemas.push({ tipo: 'sin_siguiente_paso', detalle: `Ya tiene su regalo y todavía no tiene cita, pero tu mensaje no avanza: termina con la pregunta del siguiente paso (${pasoHaciaCita(chat)}). Si ya lo felicitaste, no lo repitas.` })
   }
   return problemas
@@ -657,7 +669,8 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     const anterior = chat.zona || ''
     const ofertaOriginal = ofertaPorId(chat.oferta)
     const ofertaNoAplica = Boolean(ofertaOriginal && !ofertaValeEn(ofertaOriginal, estado))
-    crearOActualizarChat(chat.id, { ciudad, estadoUS: estado, codigoPostal: zip, zona: zona?.id || '', ofertaNoAplica })
+    const direccion = String(entrada.direccion || '').trim().slice(0, 200) || (mismaCiudad ? chat.direccion || '' : '')
+    crearOActualizarChat(chat.id, { ciudad, estadoUS: estado, codigoPostal: zip, zona: zona?.id || '', ofertaNoAplica, direccion })
     if (zona && (!ofertaOriginal || !ofertaNoAplica)) marcarAvance(chat.id, 'cobertura', 'Cobertura validada')
     resultado.ubicacion = { zonaAnterior: anterior, zonaNueva: zona?.id || '', ciudad, estado, zip, fueraDeOferta: ofertaNoAplica ? ofertaOriginal.nombre : '', ...(otroWorkspace ? { otroWorkspace } : {}) }
     if (!hayZonas()) return { guardado: true, nota: 'Ofrece primero la cita presencial.' }
@@ -672,7 +685,9 @@ async function ejecutar (nombre, entrada, chat, resultado) {
       atiendePresencial: quienAtiende(zona),
       nota: ofertaNoAplica
         ? `La promoción "${ofertaOriginal.nombre}" no aplica en su estado: no la menciones más. Sigue normal: ofrece la cita presencial con su regalo premium para la cocina.`
-        : compuertaCita(obtenerChat(chat.id)) ? 'Guardado. ' + NOTA_COMPUERTA[compuertaCita(obtenerChat(chat.id))] : 'Ofrece la cita presencial (si no la aceptó ya) y propón dos horarios con consultar_disponibilidad.'
+        : compuertaCita(obtenerChat(chat.id)) ? 'Guardado. ' + NOTA_COMPUERTA[compuertaCita(obtenerChat(chat.id))]
+          : conRegalo(chat) && !direccionConCalle(direccion) ? 'Guardado. Antes de los horarios te falta la calle y el número de su casa: pídeselos (no le vuelvas a pedir la ciudad ni el código postal).'
+            : 'Ofrece la cita presencial (si no la aceptó ya) y propón dos horarios con consultar_disponibilidad.'
     }
   }
 
@@ -687,6 +702,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     const modalidad = modalidadDe(entrada.modalidad)
     if (hayZonas() && !chat.ciudad) return { nota: 'Primero pregunta en qué ciudad vive y usa guardar_ubicacion.' }
     if (modalidad === 'presencial' && hayZonas() && !zona) return { nota: 'No hacemos citas presenciales donde vive. Ofrécele Google Meet.' }
+    if (modalidad === 'presencial' && conRegalo(chat) && !direccionConCalle(chat.direccion)) return { nota: 'Antes de proponer horarios pídele su dirección completa (calle y número, ciudad y código postal) para agendar la entrega de su regalo, y guárdala con guardar_ubicacion (en direccion).' }
     return { modalidad, ...consultarDisponibilidad({ fecha: entrada.fecha, hora: entrada.hora, zona, modalidad, tzCliente: tzDelCliente(chat) }) }
   }
 
@@ -702,6 +718,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     const modalidad = modalidadDe(entrada.modalidad)
     if (hayZonas() && !chat.ciudad) return { agendada: false, motivo: 'Primero confirma la ciudad del cliente con guardar_ubicacion.' }
     if (modalidad === 'presencial' && hayZonas() && !zona) return { agendada: false, motivo: 'Donde vive solo podemos hacer la cita por Google Meet.' }
+    if (modalidad === 'presencial' && !String(entrada.direccion || '').trim() && direccionConCalle(chat.direccion)) entrada = { ...entrada, direccion: chat.direccion }
     if (modalidad === 'presencial' && !String(entrada.direccion || '').trim()) return { agendada: false, motivo: 'Para la cita presencial falta la dirección completa.' }
     if (citasVigentes(chat.id).length) return { agendada: false, motivo: 'Ya tiene una cita. Si quiere cambiarla, usa reprogramar_cita.' }
     const r = await crearCita({

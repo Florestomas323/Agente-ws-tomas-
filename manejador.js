@@ -2,7 +2,7 @@
 // No depende de Baileys directamente: recibe funciones para enviar (así se puede probar sin WhatsApp).
 import { ajustes, config } from './config.js'
 import { crearEscritor } from './escritura.js'
-import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente, mecanicaPropia, textoSeguimiento, pidioAgendar } from './agente.js'
+import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente, mecanicaPropia, textoSeguimiento, pidioAgendar, direccionConCalle } from './agente.js'
 import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta, imagenRuleta, textoEnlaceRuleta } from './ruleta.js'
 import { DateTime } from 'luxon'
 import { ahora, formatoCita, formatoHumano, consultarDisponibilidad } from './calendario.js'
@@ -1198,19 +1198,22 @@ export function crearManejador (io) {
       const hora = dt.setLocale(en ? 'en' : 'es').toFormat(en ? 'h:mm a' : 'h:mm a').replace(/[\u00a0\u202f]/g, ' ')
       return en ? `${dt.setLocale('en').toFormat('cccc, LLLL d')} at ${hora}` : `el ${fechaCorta(dt)} a las ${hora}`
     }
-    const pideUbicacion = !chat.ciudad
+    // orden de Tomas: felicitación → dirección completa de una vez → con la dirección, dos horarios
+    const conDireccion = direccionConCalle(chat.direccion)
     if (en) {
       return [
         `Congratulations on your ${p || 'gift'}! 🎉 We'll bring it to your home along with some health tips and our new catalog, no obligation.`,
-        pideUbicacion ? 'What city do you live in and what is your ZIP code?' : '',
-        sugerencias.length === 2 ? `To save your visit, I have ${cuando(sugerencias[0])} or ${cuando(sugerencias[1])}. Which works better for you?` : 'What day works best for your visit?'
-      ].filter(Boolean).join(' ')
+        !conDireccion
+          ? 'To schedule the delivery of your gift, could you share your full address (street and number, city and ZIP code)?'
+          : sugerencias.length === 2 ? `To save your visit, I have ${cuando(sugerencias[0])} or ${cuando(sugerencias[1])}. Which works better for you?` : 'What day works best for your visit?'
+      ].join(' ')
     }
     return [
       `¡Felicidades por tu ${p || 'regalo'}! 🎉 Te lo llevamos a tu casa junto con información de salud y nuestro catálogo nuevo, sin compromiso.`,
-      pideUbicacion ? '¿En qué ciudad vives y cuál es tu código postal?' : '',
-      sugerencias.length === 2 ? `Para apartar tu visita tengo ${cuando(sugerencias[0])} o ${cuando(sugerencias[1])}.`.replace(/\.\.$/, '.') + ' ¿Cuál te queda mejor?' : '¿Qué día te queda mejor para tu visita?'
-    ].filter(Boolean).join(' ')
+      !conDireccion
+        ? 'Para agendar la entrega de tu regalo, ¿me compartes tu dirección completa (calle y número, ciudad y código postal)?'
+        : sugerencias.length === 2 ? `Para apartar tu visita tengo ${cuando(sugerencias[0])} o ${cuando(sugerencias[1])}.`.replace(/\.\.$/, '.') + ' ¿Cuál te queda mejor?' : '¿Qué día te queda mejor para tu visita?'
+    ].join(' ')
   }
 
   async function rescatarTrasPremio () {
