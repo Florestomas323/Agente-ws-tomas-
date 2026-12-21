@@ -2,10 +2,10 @@
 // No depende de Baileys directamente: recibe funciones para enviar (así se puede probar sin WhatsApp).
 import { ajustes, config } from './config.js'
 import { crearEscritor } from './escritura.js'
-import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente, mecanicaPropia, textoSeguimiento } from './agente.js'
+import { responder, resumir, tzDelCliente, citasVigentes, marcarAvance, enlaceRuletaPendiente, mecanicaPropia, textoSeguimiento, pidioAgendar } from './agente.js'
 import { leerRegresoRuleta, codigoRuleta, textoEleccion, telefonoRuleta, imagenRuleta, textoEnlaceRuleta } from './ruleta.js'
 import { DateTime } from 'luxon'
-import { ahora, formatoCita, formatoHumano } from './calendario.js'
+import { ahora, formatoCita, formatoHumano, consultarDisponibilidad } from './calendario.js'
 import {
   obtenerChat, crearOActualizarChat, agregarAlHistorial, contarRespuesta, botActivo, marcarConocidos,
   listarCitas, actualizarCita, listarChats, yaProcesado, registrarCodigoRegalo, fijarWorkspace,
@@ -17,6 +17,8 @@ import {
 import { sincronizarProspecto, sincronizarEstado, procesarColaCrm, citaParaCrm } from './crm.js'
 import { resolverWorkspaceInicial, zonaDelWorkspace, zonasDelWorkspace, nombreWorkspace } from './workspace.js'
 import { idPrivado } from './privado.js'
+import { sinMencionDeCompra, mencionaCompra } from './compromiso.js'
+import { fechaCorta } from './fechas.js'
 import { detectarIdioma } from './idioma.js'
 import { respuestaPareja, llevaCierre, textoCierrePareja, preguntaParejaSinRespuesta } from './pareja.js'
 import { mensajesPendientes } from './ruta.js'
@@ -278,7 +280,8 @@ export function crearManejador (io) {
    */
   // Regla de marca (marca.js): lo que ve el prospecto o el grupo de la zona no nombra distribuidores,
   // y la compañía solo sale si el prospecto la preguntó. El nombre del propio prospecto no se toca.
-  const limpiar = (chat, texto, nombres = []) => sinNombresDistribuidor(texto, {
+  // y nunca nombra la compra («compres o no» → «sin compromiso»: compromiso.js)
+  const limpiar = (chat, texto, nombres = []) => sinNombresDistribuidor(sinMencionDeCompra(texto, detectarIdioma(chat?.historial || [])), {
     historial: chat?.historial || [],
     idioma: detectarIdioma(chat?.historial || []),
     permitirCompania: clientePreguntoCompania(chat?.historial || []),
@@ -889,7 +892,7 @@ export function crearManejador (io) {
     const cita = citasVigentes(jid)[0]
     await avisarZona(ch,
       (esRuleta
-        ? `🎡 *${ch.nombreReal || ch.nombre || 'Prospecto'} giró la ruleta y ganó*: ${regalo.nombre} (código ${regalo.codigo})\nSe le entrega en la cita en su casa, compre o no.`
+        ? `🎡 *${ch.nombreReal || ch.nombre || 'Prospecto'} giró la ruleta y ganó*: ${regalo.nombre} (código ${regalo.codigo})\nSe le entrega en la visita en su casa, sin compromiso.`
         : `🎁 *${ch.nombreReal || ch.nombre || 'Prospecto'} descubrió su regalo*: ${regalo.nombre}${regalo.codigo ? ` (código ${regalo.codigo})` : ''}`) +
       (codigoNoCoincide ? `\n⚠️ Ese código no corresponde a este número (el suyo es ${esperado}). Revísalo antes de confirmarle el premio.` : '') +
       (usadoPor ? `\n⚠️ Ese código ya lo había usado otro número (${numeroBonito(obtenerChat(usadoPor)?.telefono || digitos(usadoPor))}). Revísalo.` : '') +
@@ -1169,13 +1172,90 @@ export function crearManejador (io) {
     return recuperados
   }
 
+  /**
+   * Chats que se quedaron trabados por el fallo del 2026-12-20 (caso Hilda): ya tenía su regalo, pidió
+   * agendar, y Sofía contestó nombrando la compra («Te lo entregamos en la visita a tu casa, compres o
+   * no.») sin ninguna pregunta, así que la conversación se quedó ahí. Huella exacta del fallo, para no
+   * escribirle a nadie más:
+   *   - prospecto activo, sin cita, con regalo (ruleta) o premio sorpresa;
+   *   - pidió agendar;
+   *   - después de su último mensaje solo hay mensajes de Sofía, alguno nombra la compra y ninguno
+   *     trae una pregunta (si ya se le hizo una, no se le escribe);
+   *   - de las últimas 24 h, y una sola vez por chat (rescatePremio).
+   * Si el cliente ya contestó algo después, no entra (su mensaje se contesta normal).
+   * El mensaje: felicitación breve + «sin compromiso» + ciudad y ZIP si faltan + dos horarios reales.
+   */
+  function textoRescatePremio (chat) {
+    const en = detectarIdioma(chat.historial || []) === 'en'
+    const premio = String(chat.regalo?.nombre || '').trim()
+    const p = premio ? premio.charAt(0).toLowerCase() + premio.slice(1) : ''
+    const tz = tzDelCliente(chat)
+    const z = zonaPorId(chat.zona)
+    const zona = (z && zonaDelWorkspace(z, chat.workspaceId) ? z : null) || zonasDelWorkspace(chat.workspaceId)[0] || null
+    const sugerencias = (consultarDisponibilidad({ zona, modalidad: 'presencial', tzCliente: tz }).sugerencias || []).slice(0, 2)
+    const cuando = (s) => {
+      const dt = DateTime.fromISO(s.inicio).setZone(tz)
+      const hora = dt.setLocale(en ? 'en' : 'es').toFormat(en ? 'h:mm a' : 'h:mm a').replace(/[\u00a0\u202f]/g, ' ')
+      return en ? `${dt.setLocale('en').toFormat('cccc, LLLL d')} at ${hora}` : `el ${fechaCorta(dt)} a las ${hora}`
+    }
+    const pideUbicacion = !chat.ciudad
+    if (en) {
+      return [
+        `Congratulations on your ${p || 'gift'}! 🎉 We'll bring it to your home along with some health tips and our new catalog, no obligation.`,
+        pideUbicacion ? 'What city do you live in and what is your ZIP code?' : '',
+        sugerencias.length === 2 ? `To save your visit, I have ${cuando(sugerencias[0])} or ${cuando(sugerencias[1])}. Which works better for you?` : 'What day works best for your visit?'
+      ].filter(Boolean).join(' ')
+    }
+    return [
+      `¡Felicidades por tu ${p || 'regalo'}! 🎉 Te lo llevamos a tu casa junto con información de salud y nuestro catálogo nuevo, sin compromiso.`,
+      pideUbicacion ? '¿En qué ciudad vives y cuál es tu código postal?' : '',
+      sugerencias.length === 2 ? `Para apartar tu visita tengo ${cuando(sugerencias[0])} o ${cuando(sugerencias[1])}.`.replace(/\.\.$/, '.') + ' ¿Cuál te queda mejor?' : '¿Qué día te queda mejor para tu visita?'
+    ].filter(Boolean).join(' ')
+  }
+
+  async function rescatarTrasPremio () {
+    if (!botActivo()) return []
+    const limite = (ajustes.edadMaximaMensajeHoras ?? 24) * 3600_000
+    const rescatados = []
+    for (const chat of listarChats()) {
+      if (chat.estado !== 'prospecto' || chat.rescatePremio) continue
+      if (temporizadores.has(chat.id) || ocupados.has(chat.id) || pendientes.has(chat.id)) continue
+      if (!(chat.regalo || chat.eleccionRegalo?.opcion === 'sorpresa') || citasVigentes(chat.id).length) continue
+      const h = chat.historial || []
+      const iCliente = h.findLastIndex(x => x.rol === 'cliente')
+      const despues = h.slice(iCliente + 1)
+      if (iCliente < 0 || !despues.length || despues.some(x => x.rol !== 'bot')) continue
+      if (!pidioAgendar(h) || !despues.some(x => mencionaCompra(x.texto)) || despues.some(x => /[?¿]/.test(String(x.texto || '')))) continue
+      if (!despues.at(-1).t || Date.now() - despues.at(-1).t > limite) continue
+      ocupados.add(chat.id)
+      try {
+        crearOActualizarChat(chat.id, { rescatePremio: { t: Date.now() } }) // una sola vez, aunque falle el envío
+        const texto = textoRescatePremio(chat)
+        // justo antes de enviar: si escribió mientras tanto, no se le manda esto (su mensaje se contesta normal)
+        const sigue = () => obtenerChat(chat.id)?.historial?.at(-1)?.rol === 'bot' && obtenerChat(chat.id)?.estado === 'prospecto'
+        if (!sigue()) continue
+        const salieron = await enviarBurbujas(chat.id, texto, 1, { seguir: sigue })
+        await apagarEscribiendo(chat.id)
+        console.log(`[RESCATE-PREMIO] ${idPrivado(chat.id)} ${salieron.length ? 'enviado' : 'no salió'}: tenía su regalo, pidió agendar y el mensaje anterior no avanzaba`)
+        if (salieron.length) rescatados.push(chat.id)
+      } catch (e) {
+        console.error('Rescate tras el premio', idPrivado(chat.id), e.message)
+      } finally {
+        ocupados.delete(chat.id)
+        if (pendientes.delete(chat.id)) programarRespuesta(chat.id)
+      }
+    }
+    return rescatados
+  }
+
   /** Revisión periódica: chats sin respuesta, recordatorios, seguimientos y cola del CRM */
   async function revisarTodo () {
     try { recuperarSinRespuesta() } catch (e) { console.error('Recuperar sin respuesta:', e.message) }
+    await rescatarTrasPremio().catch(e => console.error('Rescate tras el premio:', e.message))
     await revisarRecordatorios().catch(e => console.error('Recordatorios:', e.message))
     await revisarSeguimientos().catch(e => console.error('Seguimientos:', e.message))
     await procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
   }
 
-  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, retomarChat, eliminarChat, ocupado, revisarRecordatorios, revisarSeguimientos, revisarTodo, recuperarSinRespuesta, asegurarWorkspace }
+  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, retomarChat, eliminarChat, ocupado, revisarRecordatorios, revisarSeguimientos, revisarTodo, recuperarSinRespuesta, rescatarTrasPremio, textoRescatePremio, asegurarWorkspace }
 }

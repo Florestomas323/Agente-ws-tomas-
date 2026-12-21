@@ -115,7 +115,7 @@ test('F07: Sofía recibe «Hoy es domingo…» y, si escribe «el domingo» sien
       create: async (p) => {
         llamadas.push(p)
         const ultimo = p.messages.at(-1)
-        const corrige = typeof ultimo.content === 'string' && ultimo.content.includes('revisé las fechas')
+        const corrige = typeof ultimo.content === 'string' && ultimo.content.includes('lo revisé (fechas')
         return texto(corrige ? 'Claro 😊 Hoy a las 12:00 p. m. te escribo para confirmar.' : 'Claro 😊 El domingo te escribo para confirmar.')
       }
     }

@@ -216,10 +216,10 @@ export function revisarFechas (texto, tz, ahora) {
 /** Nota interna para que el modelo corrija su mensaje (sin datos del cliente) */
 export function notaCorreccionFechas (problemas, tz, ahora) {
   const f = fechaDeHoy(tz, ahora)
-  return 'NOTA INTERNA (no la escribió el cliente): antes de enviar tu mensaje revisé las fechas y hay un error. ' +
+  return 'NOTA INTERNA (no la escribió el cliente): antes de enviar tu mensaje lo revisé (fechas, siguiente paso y frases prohibidas) y hay algo que corregir. ' +
     `${f.hoy} y mañana es ${f.manana} (hora local del cliente).\n` +
     problemas.map(p => '- ' + p.detalle).join('\n') +
-    '\nReescribe tu mensaje completo corrigiendo SOLO eso (mismo idioma, mismo tono, mismo contenido). Usa los días y horas exactos que te dieron las herramientas; si no tienes uno, no lo inventes. Responde solo con el mensaje para el cliente.'
+    '\nReescribe tu mensaje completo corrigiendo SOLO eso (mismo idioma y mismo tono; lo demás igual). Usa los días y horas exactos que te dieron las herramientas; si no tienes uno, no lo inventes. Responde solo con el mensaje para el cliente.'
 }
 
 /** « (hoy)» / « (mañana)» si la fecha cae hoy o mañana para el cliente; '' si no */

@@ -108,7 +108,7 @@ async function flujoCompleto ({ jid, tel, primerMensaje, anuncio, ciudad, estado
   // 2) nombre
   await turno(m, jid, 'Me llamo Ana Prueba', [
     herramienta('guardar_nombre', { nombre: 'Ana Prueba' }),
-    textoIA('¡Mucho gusto, Ana! ¿Prefieres girar la ruleta 🎡 o un premio sorpresa que te llevamos a tu casa? Cualquiera de los dos te lo entregamos en la cita, compres o no.')
+    textoIA('¡Mucho gusto, Ana! ¿Prefieres girar la ruleta 🎡 o un premio sorpresa que te llevamos a tu casa? Cualquiera de los dos te lo entregamos en la visita, sin compromiso.')
   ])
   pasos.nombre = { lead: leads(llamadas, jid).at(-1)?.body, conGrupo: conGrupo(salida).length }
 

@@ -1,5 +1,5 @@
 // Regalo de bienvenida en todas las campañas: el prospecto elige ruleta o premio sorpresa a
-// domicilio (se entrega en la cita, compre o no). Enlace personal <base>/?c=CODIGO en su propia
+// domicilio (se entrega en la visita, sin compromiso). Enlace personal <base>/?c=CODIGO en su propia
 // burbuja, solo con una URL https válida (nunca inventada); regreso desde la ruleta en ES/EN.
 // Datos ficticios: workspaces Royal QA Alpha / Beta, claves falsas, dominios de prueba.
 import test from 'node:test'
@@ -128,7 +128,7 @@ test('G04: a un prospecto nuevo se le pregunta ruleta o sorpresa; con mecánica 
   await crearManejador(io()).contestar(JID)
   assert.match(sistemas.at(-1), /Todavía no sabe cómo quiere su regalo[^\n]*girar la ruleta 🎡 o un premio sorpresa que le llevamos a su casa/)
   assert.match(sistemas.at(-1), /vuelve a preguntar UNA sola vez/)
-  assert.match(sistemas.at(-1), /se entregan en la cita en su casa, compre o no/)
+  assert.match(sistemas.at(-1), /se entregan en la visita en su casa, sin compromiso/)
 
   // anuncio con su propio enlace: no se mezcla
   prospecto('Me llamo Ana', { oferta: 'sombrero', estadoUS: 'GA', zona: 'qa-alpha-tx' })
@@ -342,7 +342,7 @@ test('G09: regreso desde la ruleta (sin promoción del anuncio) → premio y có
   // Sofía contesta y el contexto le pide celebrar y seguir con la cita
   await m.contestar(JID)
   assert.match(sis[0], /Regalo que obtuvo en la ruleta: Juego de cuchillos/)
-  assert.match(sis[0], /en la cita en su casa, compre o no/)
+  assert.match(sis[0], /en la visita en su casa, sin compromiso/)
   assert.equal(salida.enviados.length, 1)
   // el mismo mensaje otra vez no duplica el aviso
   await m.procesar(mensaje({ jid: JID, id: 'g09b', texto: `Hola, participé en la ruleta y gané: Juego de cuchillos (código ${codigo})` }), 'notify')

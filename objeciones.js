@@ -65,3 +65,73 @@ export function notaMalaExperiencia (historial) {
     `Ej.: «${RESPUESTA_MALA_EXPERIENCIA.es} ${CIERRE_MALA_EXPERIENCIA.es}» / en inglés: «${RESPUESTA_MALA_EXPERIENCIA.en} ${CIERRE_MALA_EXPERIENCIA.en}». ` +
     'No nombres a ningún distribuidor ni inventes otros detalles del regalo. Cuenta como uno de los 4 intentos.'
 }
+
+// ---------------------------------------------------------------------------------------------
+// Objeciones al agendar la visita, cuando YA ganó su regalo (ruleta o premio sorpresa) — orden de
+// Tomas del 2026-12-20. Respuestas cortas, naturales y siempre «sin compromiso»; nunca «compres o
+// no». La duración sale de negocio.md («unos 30 a 40 minutos»): no se inventa otra cifra.
+// Cada una termina con la pregunta del siguiente paso (Sofía la adapta a donde iban).
+
+const VISITA = [
+  {
+    tipo: 'tengo_que_comprar',
+    re: /\b(tengo que|hay que|debo|necesito|me obligan a|obligad[oa] a) compr\w*|\bcompr\w* (algo|obligatori\w*)|(es|hay) (alguna )?obligaci\w*|have to (buy|purchase|pay)|need to (buy|purchase)|must (buy|purchase)|(any|an) obligation|is there a catch/,
+    es: 'Para nada 😊 El regalo ya es tuyo por participar. En la visita te lo entregamos, te damos una breve información de salud y te mostramos el catálogo nuevo, sin compromiso.',
+    en: 'Not at all 😊 The gift is already yours for taking part. At the visit we hand it to you, share some quick health info and show you our new catalog, no obligation.'
+  },
+  {
+    tipo: 'cuanto_dura',
+    re: /\b(cuanto (tiempo )?(dura|tarda|se tarda|demora|es)|cuanto tiempo (toma|lleva|necesitan)|es (muy )?larg[oa]|how long|how much time|takes? long)\b/,
+    es: 'Es rapidito, unos 30 a 40 minutos 😊',
+    en: "It's quick, about 30 to 40 minutes 😊"
+  },
+  {
+    tipo: 'puede_ir_pareja',
+    re: /\b(puede|podria|pueden|se puede|tiene que) (estar|ir|venir|participar|acompa\w*)?\s*(mi )?(espos[oa]|marido|pareja|novi[oa]|senora|senor)|(mi )?(espos[oa]|marido|pareja) (puede|podria|tiene que) (estar|ir|venir)|\bcan my (husband|wife|partner|spouse)|(husband|wife|partner|spouse) (be there|come|join)/,
+    es: '¡Claro que sí! Nos encanta que estén los dos 😊',
+    en: "Of course! We'd love for you both to be there 😊"
+  },
+  {
+    tipo: 'no_tengo_tiempo',
+    re: /\b(no tengo (mucho )?tiempo|no me da tiempo|ando (muy )?ocupad\w*|estoy (muy )?ocupad\w*|trabajo (todo el dia|mucho|tarde)|no (tengo|hay) chance|(i'?m|i am) (so |very |really )?busy|no time|don'?t have (the |much )?time)\b/,
+    es: 'Te entiendo 😊 Nos adaptamos a tu horario y es rapidito, unos 30 a 40 minutos.',
+    en: 'I understand 😊 We work around your schedule and it only takes about 30 to 40 minutes.'
+  },
+  {
+    tipo: 'por_que_en_casa',
+    re: /\b(por ?que|para que) (tienen que |hay que |tiene que )?(venir|ir|pasar)( a)? (a )?(mi|la) casa|por ?que (en|a) (mi|la) casa|no (pueden|puede) (mandarl\w*|enviarl\w*)|why (do )?(you )?(have|need) to come|why (at|to) my (home|house)|can'?t you (just )?(mail|send|ship) it/,
+    es: 'Porque tu regalo se entrega en persona 😊 y así te mostramos el catálogo nuevo con calma, en tu propia cocina, sin compromiso.',
+    en: 'Because your gift is delivered in person 😊 and that way we can show you our new catalog calmly, right in your own kitchen, no obligation.'
+  },
+  {
+    tipo: 'es_una_venta',
+    re: /\b(es (una )?venta|me (van|quieren) a vender|vienen a vender|van a querer venderme|es para vender\w*|is (this|it) (a )?(sales?|selling)|sales pitch|are you (going to|gonna) sell|trying to sell)\b/,
+    es: 'Te soy sincera 😊 vamos a entregarte tu regalo, darte una breve información de salud y mostrarte el catálogo nuevo. Es sin compromiso.',
+    en: "I'll be honest 😊 we'll hand you your gift, share some quick health info and show you our new catalog. It's no obligation."
+  }
+]
+
+/** Objeciones de esta etapa en el texto del cliente (puede traer varias) */
+export function objecionesVisita (texto) {
+  const t = sinAcentos(texto).replace(/[¿?¡!.,]/g, ' ').replace(/\s+/g, ' ')
+  return VISITA.filter(o => o.re.test(t))
+}
+
+/** Respuestas tipo de una objeción, para pruebas y para la nota */
+export const RESPUESTAS_VISITA = Object.fromEntries(VISITA.map(o => [o.tipo, { es: o.es, en: o.en }]))
+
+/**
+ * Nota para el prompt cuando, ya con su regalo y sin cita, pone una de estas objeciones (sin contestar).
+ * @param {object[]} historial
+ * @param {{conRegalo: boolean, tieneCita: boolean}} estado
+ */
+export function notaObjecionVisita (historial, { conRegalo = false, tieneCita = false } = {}) {
+  if (!conRegalo || tieneCita) return ''
+  const pendientes = sinContestar(historial).filter(h => h?.rol === 'cliente')
+  const encontradas = [...new Map(pendientes.flatMap(h => objecionesVisita(h.texto)).map(o => [o.tipo, o])).values()]
+  if (!encontradas.length) return ''
+  return 'AHORA: ya ganó su regalo y pregunta algo antes de agendar la visita. Contéstale primero eso, corto, natural y con tus palabras ' +
+    '(1 o 2 frases, sin precios, sin nombrar la compra y siempre «sin compromiso»), y en el MISMO mensaje sigue con la cita (pregunta del siguiente paso). ' +
+    encontradas.map(o => `«${o.tipo}»: ej. «${o.es}» / en inglés: «${o.en}»`).join(' · ') +
+    '. Responde en el idioma del cliente. Cuenta como uno de los 4 intentos.'
+}

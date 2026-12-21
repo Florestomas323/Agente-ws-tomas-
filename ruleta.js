@@ -1,5 +1,5 @@
 // Regalo de bienvenida: el prospecto elige entre girar la ruleta o un premio sorpresa que se le
-// lleva a su casa (se entrega en la cita, compre o no). Aquí vive todo lo de la ruleta:
+// lleva a su casa (se entrega en la visita, sin compromiso). Aquí vive todo lo de la ruleta:
 //  - el código personal de 6 caracteres (sale del número del cliente, siempre el mismo);
 //  - la URL base, en UN solo lugar: variable RULETA_URL (Railway) o "ruletaUrl" en ajustes.
 //    Vacía por defecto: sin una URL https válida no se manda ningún enlace (nunca se inventa);
