@@ -83,7 +83,8 @@ const HERRAMIENTAS = [
         inicio: { type: 'string', description: 'Copiado EXACTO del campo "inicio" que devolvió consultar_disponibilidad' },
         direccion: { type: 'string', description: 'Solo presencial: dirección completa (calle, número, ciudad, código postal). Si ya la guardaste con guardar_ubicacion, se usa esa.' },
         ciudad: { type: 'string' },
-        notas: { type: 'string', description: 'Datos útiles para quien atiende: si estará la pareja, intereses, dudas, etc.' }
+        notas: { type: 'string', description: 'Datos útiles para quien atiende: si estará la pareja, intereses, dudas, etc.' },
+        permitir_choque: { type: 'boolean', description: 'ÚLTIMA opción: true solo si esa hora choca con otra cita (consultar_disponibilidad devolvió choque), ya le ofreciste las alternativas libres y el cliente dijo que solo puede a esa hora' }
       },
       required: ['modalidad', 'nombre', 'inicio']
     }
@@ -97,7 +98,8 @@ const HERRAMIENTAS = [
         inicio: { type: 'string', description: 'Copiado EXACTO del campo "inicio" de la nueva hora' },
         modalidad: { ...MODALIDAD, description: 'Solo si cambia de modalidad; si no, se mantiene la misma' },
         direccion: { type: 'string', description: 'Solo si es presencial y cambia la dirección (o pasa de Meet a presencial)' },
-        motivo: { type: 'string', description: 'Lo que dijo el cliente' }
+        motivo: { type: 'string', description: 'Lo que dijo el cliente' },
+        permitir_choque: { type: 'boolean', description: 'ÚLTIMA opción: true solo si esa hora choca con otra cita (consultar_disponibilidad devolvió choque), ya le ofreciste las alternativas libres y el cliente dijo que solo puede a esa hora' }
       },
       required: ['inicio']
     }
@@ -636,6 +638,19 @@ function extraCalendario (chat, modalidad) {
   ].filter(Boolean).join('\n')
 }
 
+/**
+ * Regla de Tomas (2026-12-21): primera opción, que las citas no choquen; última opción, si el cliente
+ * solo puede a esa hora, está bien. permitir_choque solo vale para la MISMA hora que antes se le
+ * consultó (consultar_disponibilidad devolvió choque y se le ofrecieron las alternativas libres).
+ */
+function choqueAceptable (chat, entrada) {
+  if (entrada?.permitir_choque !== true) return false
+  const o = chat?.choqueOfrecido
+  const a = Date.parse(o?.inicio || '')
+  const b = Date.parse(entrada?.inicio || '')
+  return Boolean(o && Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 60_000 && Date.now() - (o.t || 0) < 24 * 3600_000)
+}
+
 async function ejecutar (nombre, entrada, chat, resultado) {
   if (nombre === 'guardar_nombre') {
     const n = String(entrada.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80)
@@ -703,7 +718,13 @@ async function ejecutar (nombre, entrada, chat, resultado) {
     if (hayZonas() && !chat.ciudad) return { nota: 'Primero pregunta en qué ciudad vive y usa guardar_ubicacion.' }
     if (modalidad === 'presencial' && hayZonas() && !zona) return { nota: 'No hacemos citas presenciales donde vive. Ofrécele Google Meet.' }
     if (modalidad === 'presencial' && conRegalo(chat) && !direccionConCalle(chat.direccion)) return { nota: 'Antes de proponer horarios pídele su dirección completa (calle y número, ciudad y código postal) para agendar la entrega de su regalo, y guárdala con guardar_ubicacion (en direccion).' }
-    return { modalidad, ...consultarDisponibilidad({ fecha: entrada.fecha, hora: entrada.hora, zona, modalidad, tzCliente: tzDelCliente(chat) }) }
+    const r = consultarDisponibilidad({ fecha: entrada.fecha, hora: entrada.hora, zona, modalidad, tzCliente: tzDelCliente(chat) })
+    if (r.choque) {
+      // se le ofrecen primero las alternativas libres; esta hora queda como última opción
+      crearOActualizarChat(chat.id, { choqueOfrecido: { inicio: r.inicio, t: Date.now() } })
+      console.log(`[CHOQUE] ${idPrivado(chat.id)} hora pedida choca con otra cita de la zona: se ofrecen ${r.alternativas?.length || 0} alternativas libres`)
+    }
+    return { modalidad, ...r }
   }
 
   if (nombre === 'acepto_demostracion') {
@@ -714,6 +735,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
   }
 
   if (nombre === 'agendar_cita') {
+    const permitirChoque = choqueAceptable(chat, entrada)
     const zona = zonaPorId(chat.zona)
     const modalidad = modalidadDe(entrada.modalidad)
     if (hayZonas() && !chat.ciudad) return { agendada: false, motivo: 'Primero confirma la ciudad del cliente con guardar_ubicacion.' }
@@ -735,9 +757,11 @@ async function ejecutar (nombre, entrada, chat, resultado) {
       codigoPostal: chat.codigoPostal,
       notas: entrada.notas,
       zona,
-      extraDescripcion: extraCalendario(chat, modalidad)
+      extraDescripcion: extraCalendario(chat, modalidad),
+      permitirChoque
     })
     if (!r.ok) return { agendada: false, motivo: r.motivo }
+    if (r.cita.conChoque) console.log(`[CHOQUE] ${idPrivado(chat.id)} cita=${r.cita.id} agendada a la misma hora que otra cita de la zona: el cliente solo podía a esa hora`)
     crearOActualizarChat(chat.id, { nombreReal: entrada.nombre, aceptoDemo: chat.aceptoDemo || Date.now() })
     if (entrada.nombre && entrada.nombre !== chat.nombreReal) resultado.nombre = entrada.nombre
     marcarAvance(chat.id, 'cita', 'Cita agendada')
@@ -754,6 +778,7 @@ async function ejecutar (nombre, entrada, chat, resultado) {
   }
 
   if (nombre === 'reprogramar_cita') {
+    const permitirChoque = choqueAceptable(chat, entrada)
     const anterior = citasVigentes(chat.id)[0]
     if (!anterior) return { ok: false, nota: 'No tiene una cita próxima: usa agendar_cita.' }
     const zona = zonaPorId(chat.zona)
@@ -776,7 +801,8 @@ async function ejecutar (nombre, entrada, chat, resultado) {
       notas: [anterior.notas, entrada.motivo ? `Reprogramada: ${entrada.motivo}` : 'Reprogramada'].filter(Boolean).join(' · '),
       zona,
       excluirId: anterior.id,
-      extraDescripcion: extraCalendario(chat, modalidad)
+      extraDescripcion: extraCalendario(chat, modalidad),
+      permitirChoque
     })
     // la anterior sigue en pie si la nueva no se pudo apartar
     if (!r.ok) return { ok: false, nota: r.motivo + ' La cita anterior sigue en pie.' }

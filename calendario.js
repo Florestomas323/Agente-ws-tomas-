@@ -48,11 +48,29 @@ function maxSimultaneas (inicio, fin, atiende, excluirId) {
 }
 
 /**
- * ¿Se puede agendar a esta hora?
- * @param {DateTime} inicio
- * @returns {{ok: boolean, motivo?: string}}
+ * Citas agendadas que se cruzan con [inicio, fin) en el MISMO territorio: presencial, la misma zona
+ * (o la misma persona que atiende); Meet, la misma persona. Regla de Tomas (2026-12-21): primera
+ * opción, que las citas no choquen; última opción, si el cliente solo puede a esa hora, se acepta.
  */
-export function validarHora (inicio, zona, modalidad, excluirId) {
+export function choquesCon (inicio, fin, zona, modalidad, excluirId) {
+  const { atiende } = reglas(zona, modalidad)
+  const meet = modalidad === 'meet'
+  return listarCitas().filter(c =>
+    c.estado === 'agendada' && c.id !== excluirId &&
+    Date.parse(c.inicio) < +fin && Date.parse(c.fin) > +inicio &&
+    (meet
+      ? (c.atiende || 'Tomás') === atiende
+      : c.modalidad !== 'meet' && ((zona?.id && c.zona === zona.id) || (c.atiende || 'Tomás') === atiende)))
+}
+
+/**
+ * ¿Se puede agendar a esta hora? Sin `permitirChoque`, una hora que se cruza con otra cita del mismo
+ * territorio no vale (así las sugerencias y los huecos libres nunca chocan). Con `permitirChoque`
+ * (el cliente solo puede a esa hora) se acepta, hasta el tope de maxCitasSimultaneas.
+ * @param {DateTime} inicio
+ * @returns {{ok: boolean, motivo?: string, choque?: boolean}}
+ */
+export function validarHora (inicio, zona, modalidad, excluirId, { permitirChoque = false } = {}) {
   const { tz, atiende } = reglas(zona, modalidad)
   const local = inicio.setZone(tz)
   const v = ventana(local)
@@ -62,6 +80,9 @@ export function validarHora (inicio, zona, modalidad, excluirId) {
   if (local > ahora(tz).plus({ days: ajustes.diasAMostrar || 7 }).endOf('day')) return { ok: false, motivo: 'Solo se agenda hasta ' + (ajustes.diasAMostrar || 7) + ' días adelante.' }
   if (maxSimultaneas(local, local.plus({ minutes: duracionMin() }), atiende, excluirId) >= tope()) {
     return { ok: false, motivo: `Ya hay ${tope()} citas en ese horario.` }
+  }
+  if (!permitirChoque && choquesCon(local, local.plus({ minutes: duracionMin() }), zona, modalidad, excluirId).length) {
+    return { ok: false, choque: true, motivo: 'Esa hora choca con otra cita ya agendada en la misma zona.' }
   }
   return { ok: true }
 }
@@ -134,11 +155,20 @@ export function consultarDisponibilidad ({ fecha, hora, zona, modalidad, tzClien
     if (v.ok) return { disponible: true, inicio: pedido.toISO(), texto: formatoHumano(pedido) }
     const cerca = [...libresDelDia(fecha, tz, zona, modalidad), ...libresDelDia(pedido.plus({ days: 1 }).toISODate(), tz, zona, modalidad)]
       .sort((a, b) => Math.abs(a - pedido) - Math.abs(b - pedido)).slice(0, 3).sort((a, b) => a - b)
-    return {
-      disponible: false,
-      motivo: v.motivo,
-      alternativas: cerca.map(t => ({ inicio: t.toISO(), texto: formatoHumano(t) }))
+    const alternativas = cerca.map(t => ({ inicio: t.toISO(), texto: formatoHumano(t) }))
+    // choca con otra cita pero cabe si el cliente de verdad solo puede a esa hora (última opción)
+    if (v.choque && validarHora(pedido, zona, modalidad, null, { permitirChoque: true }).ok) {
+      return {
+        disponible: false,
+        choque: true,
+        inicio: pedido.toISO(),
+        texto: formatoHumano(pedido),
+        motivo: v.motivo,
+        alternativas,
+        nota: 'Primera opción: NO la agendes todavía; propónle con naturalidad las alternativas libres más cercanas (sin decirle que hay otra cita). Solo si te dice que de verdad solo puede a esa hora, agéndala con agendar_cita con este "inicio" exacto y permitir_choque: true.'
+      }
     }
+    return { disponible: false, motivo: v.motivo, alternativas }
   }
   if (fecha) {
     const libres = libresDelDia(fecha, tz, zona, modalidad)
@@ -195,12 +225,13 @@ export function invitadosDe (zona) {
 }
 
 /** Crea la cita (revalida el cupo). Si hay Apps Script, la pone en Google Calendar (con Meet si es virtual). */
-export async function crearCita ({ chatId, telefono, nombre, inicioISO, direccion, ciudad, notas, zona, estadoUS, modalidad = 'presencial', tzCliente = '', excluirId = null, codigoPostal = '', extraDescripcion = '', workspaceId = '' }) {
+export async function crearCita ({ chatId, telefono, nombre, inicioISO, direccion, ciudad, notas, zona, estadoUS, modalidad = 'presencial', tzCliente = '', excluirId = null, codigoPostal = '', extraDescripcion = '', workspaceId = '', permitirChoque = false }) {
   const esMeet = modalidad === 'meet'
   const inicio = DateTime.fromISO(inicioISO, { setZone: true })
   if (!inicio.isValid) throw new Error('Fecha y hora inválidas')
-  const v = validarHora(inicio, zona, modalidad, excluirId)
-  if (!v.ok) return { ok: false, motivo: v.motivo + ' Consulta otra hora.' }
+  const v = validarHora(inicio, zona, modalidad, excluirId, { permitirChoque })
+  if (!v.ok) return { ok: false, choque: Boolean(v.choque), motivo: v.motivo + (v.choque ? ' Propónle primero las alternativas libres más cercanas (consultar_disponibilidad con fecha y hora); solo si te dice que solo puede a esa hora, usa permitir_choque: true.' : ' Consulta otra hora.') }
+  const choques = choquesCon(inicio, inicio.plus({ minutes: duracionMin() }), zona, modalidad, excluirId).length
   const fin = inicio.plus({ minutes: duracionMin() })
   const { tz, atiende } = reglas(zona, modalidad)
 
@@ -230,6 +261,7 @@ export async function crearCita ({ chatId, telefono, nombre, inicioISO, direccio
     inicio: inicio.toISO(), fin: fin.toISO(),
     zona: zona?.id || '', zonaNombre: zona?.nombre || '', zonaHoraria: tz, tzCliente: tzCliente || tz,
     estadoUS: estadoUS || '', codigoPostal: codigoPostal || '', atiende,
+    ...(choques ? { conChoque: choques } : {}), // el cliente solo podía a esa hora (última opción)
     eventoId: null, estado: 'agendada', creada: Date.now(),
     recordatorio: null, confirmacion: null
   }
