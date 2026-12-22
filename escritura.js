@@ -96,6 +96,7 @@ export function crearEscritor ({ presencia, enviar, enviarImagen, dormir, cfg, a
    * @param {object} [op]
    * @param {(i:number)=>boolean} [op.seguir]  se revisa antes de empezar y justo antes de enviar cada texto
    *   después del primero: false = no mandar el resto
+   * @param {boolean} [op.seguirPrimero]  true = `seguir` se revisa también antes de enviar el primer texto
    * @param {(texto:string, i:number)=>void} [op.alEnviar]  justo después de enviar cada texto
    * @param {number} [op.yaEscribiendoDesde]  ms en que ya se mostró «escribiendo» (se descuenta del primero)
    * @param {boolean} [op.humana]  false = sin pausas (ajuste del workspace)
@@ -124,7 +125,7 @@ export function crearEscritor ({ presencia, enviar, enviarImagen, dormir, cfg, a
         await escribirDurante(jid, ms, c)
       }
       // el cliente pudo escribir (o Tomás tomar el chat) mientras «escribía»: se vuelve a revisar
-      if (i > 0 && op.seguir && !op.seguir(i)) break
+      if ((i > 0 || op.seguirPrimero) && op.seguir && !op.seguir(i)) break
       if (conFoto && enviarImagen) await enviarImagen(jid, item)
       else await enviar(jid, texto)
       enviados++

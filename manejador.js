@@ -1290,7 +1290,7 @@ export function crearManejador (io) {
           ? 'What time works best for you to schedule the delivery of your gift? 😊'
           : '¿En qué horario le queda mejor a usted para agendar la entrega de su obsequio? 😊'
         const sigue = () => obtenerChat(chat.id)?.estado === 'prospecto' && obtenerChat(chat.id).historial.at(-1)?.t === ult.t
-        const salieron = await enviarBurbujas(chat.id, texto, 1, { seguir: sigue })
+        const salieron = await enviarBurbujas(chat.id, texto, 1, { seguir: sigue, seguirPrimero: true })
         await apagarEscribiendo(chat.id)
         if (!salieron.length) continue
         crearOActualizarChat(chat.id, { empujonHorario: { t: ult.t, enviado: Date.now() } })
@@ -1299,6 +1299,7 @@ export function crearManejador (io) {
         console.error('No pude enviar el empujón de horario', idPrivado(chat.id), e.message)
       } finally {
         ocupados.delete(chat.id)
+        if (pendientes.delete(chat.id)) programarRespuesta(chat.id) // escribió mientras tanto: se le contesta normal
       }
     }
   }

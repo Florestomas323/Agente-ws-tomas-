@@ -81,3 +81,38 @@ test('P5: pasada la media hora ya no sale (eso lo cubre el seguimiento de 24/72 
   await crearManejador(io).revisarEmpujonHorario()
   assert.deepEqual(io.ev.filter(x => x.startsWith('envia:')), [])
 })
+
+test('P6: si el cliente contesta mientras sale el empujón, el empujón no sale y su mensaje queda programado para respuesta', async (t) => {
+  chatConOferta(11 * 60_000)
+  const antes = [ajustes.esperaAntesDeResponderSegundos, ajustes.variacionEsperaSegundos]
+  ajustes.esperaAntesDeResponderSegundos = 7777 // espera inconfundible: es la de programarRespuesta
+  ajustes.variacionEsperaSegundos = 0
+  const original = globalThis.setTimeout
+  let programadas = 0
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...resto) => {
+    if (ms === 7777_000) { programadas++; return 0 } // se cuenta sin dejarla correr
+    return original(fn, ms, ...resto)
+  })
+  try {
+    const io = ioRegistro()
+    let m = null
+    let escribio = false
+    io.dormir = async () => {
+      if (escribio) return
+      escribio = true
+      almacen.agregarAlHistorial(JID, 'cliente', 'Mañana a las 5', Date.now())
+      await m.contestar(JID) // vence su espera con el chat ocupado por el empujón
+      assert.equal(programadas, 0, 'con el chat ocupado todavía no se programa')
+    }
+    m = crearManejador(io)
+    await m.revisarEmpujonHorario()
+    assert.ok(escribio, 'el cliente escribió durante el empujón')
+    assert.deepEqual(io.ev.filter(x => x.startsWith('envia:')), [], 'ya contestó: el empujón no sale')
+    assert.equal(programadas, 1, 'su mensaje queda programado para respuesta')
+    assert.equal(m.ocupado(JID), false)
+    assert.equal(almacen.obtenerChat(JID).historial.at(-1).rol, 'cliente', 'su mensaje sigue siendo el último, por contestar')
+    assert.ok(!almacen.obtenerChat(JID).empujonHorario, 'no se marca como enviado')
+  } finally {
+    [ajustes.esperaAntesDeResponderSegundos, ajustes.variacionEsperaSegundos] = antes
+  }
+})
