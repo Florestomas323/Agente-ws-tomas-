@@ -1262,14 +1262,56 @@ export function crearManejador (io) {
     return rescatados
   }
 
+  /**
+   * Empujón corto tras ofrecer horarios: si Sofía propuso horarios y el cliente no contesta en
+   * `seguimiento.empujonMinutos` (10 por defecto), le pregunta UNA vez en qué horario le queda
+   * mejor a él para la entrega de su obsequio. Solo dentro de la media hora de la oferta (después
+   * de eso manda el seguimiento normal de 24/72 h), una sola vez por oferta, y se detiene si el
+   * cliente agenda, si dijo que no le interesa o si Tomás tomó el chat.
+   */
+  async function revisarEmpujonHorario () {
+    const conf = ajustes.seguimiento || {}
+    const minutos = Number(conf.empujonMinutos ?? 10)
+    if (conf.activo === false || !(minutos > 0) || !botActivo()) return
+    if (io.conectado && !io.conectado()) return
+    const ofreceHorario = (texto) => /\d{1,2}:\d{2}\s*(a\.?\s*m\.?|p\.?\s*m\.?)/i.test(texto || '') && /(hoy|mañana|tomorrow|today)/i.test(texto || '')
+    for (const chat of listarChats()) {
+      if (chat.estado !== 'prospecto' || chat.noInteresado || ocupados.has(chat.id) || temporizadores.has(chat.id)) continue
+      const citasChat = listarCitas().filter(c => c.chatId === chat.id)
+      if (citasChat.some(c => c.estado === 'agendada')) continue
+      const ult = chat.historial[chat.historial.length - 1]
+      if (!ult || ult.rol !== 'bot' || !ofreceHorario(ult.texto)) continue
+      const espera = Date.now() - ult.t
+      if (espera < minutos * 60_000 || espera > 30 * 60_000) continue
+      if (chat.empujonHorario?.t === ult.t) continue
+      ocupados.add(chat.id)
+      try {
+        const texto = detectarIdioma(chat.historial) === 'en'
+          ? 'What time works best for you to schedule the delivery of your gift? 😊'
+          : '¿En qué horario le queda mejor a usted para agendar la entrega de su obsequio? 😊'
+        const sigue = () => obtenerChat(chat.id)?.estado === 'prospecto' && obtenerChat(chat.id).historial.at(-1)?.t === ult.t
+        const salieron = await enviarBurbujas(chat.id, texto, 1, { seguir: sigue })
+        await apagarEscribiendo(chat.id)
+        if (!salieron.length) continue
+        crearOActualizarChat(chat.id, { empujonHorario: { t: ult.t, enviado: Date.now() } })
+        console.log(`Empujón de horario enviado a ${idPrivado(chat.id)}`)
+      } catch (e) {
+        console.error('No pude enviar el empujón de horario', idPrivado(chat.id), e.message)
+      } finally {
+        ocupados.delete(chat.id)
+      }
+    }
+  }
+
   /** Revisión periódica: chats sin respuesta, recordatorios, seguimientos y cola del CRM */
   async function revisarTodo () {
     try { recuperarSinRespuesta() } catch (e) { console.error('Recuperar sin respuesta:', e.message) }
     await rescatarTrasPremio().catch(e => console.error('Rescate tras el premio:', e.message))
     await revisarRecordatorios().catch(e => console.error('Recordatorios:', e.message))
     await revisarSeguimientos().catch(e => console.error('Seguimientos:', e.message))
+    await revisarEmpujonHorario().catch(e => console.error('Empujón de horario:', e.message))
     await procesarColaCrm(avisarDueno).catch(e => console.error('Cola CRM:', e.message))
   }
 
-  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, retomarChat, eliminarChat, ocupado, revisarRecordatorios, revisarSeguimientos, revisarTodo, recuperarSinRespuesta, rescatarTrasPremio, textoRescatePremio, asegurarWorkspace }
+  return { procesar, historialInicial, contestar, contestarAhora, tomarChat, retomarChat, eliminarChat, ocupado, revisarRecordatorios, revisarSeguimientos, revisarEmpujonHorario, revisarTodo, recuperarSinRespuesta, rescatarTrasPremio, textoRescatePremio, asegurarWorkspace }
 }

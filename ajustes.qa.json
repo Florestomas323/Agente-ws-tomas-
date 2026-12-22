@@ -208,7 +208,8 @@
       72
     ],
     "desde": "10:00",
-    "hasta": "19:00"
+    "hasta": "19:00",
+    "empujonMinutos": 10
   },
   "_seguimiento": "A quien dejó de contestar a mitad del flujo, Sofía le escribe a las 2 h, a las 24 h y a los 3 días (72 h) de su último mensaje, solo entre desde y hasta (hora del cliente; si cae fuera, sale al abrir la ventana, a las 10:00). El de 2 h es fijo: «¿Sigues interesada en recibir tu regalo premium para tu cocina, gratis?» + el paso donde se quedó (en inglés si habla inglés). Los de 24 h y 72 h los escribe la IA. Se detiene si dice que no le interesa, si agenda o si tú intervienes.",
   "calendario": {

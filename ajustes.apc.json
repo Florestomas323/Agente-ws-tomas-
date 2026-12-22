@@ -121,7 +121,7 @@
   "_avisosPersonales": "false = Sofía NO manda ningún aviso personal por WhatsApp (ni a Tomás / «Mis notas», ni a los números avisarA): ni prospecto nuevo, ni regalo, ni ubicación, ni eventos intermedios, ni cita incompleta. Todo queda en Royal Sales IA. El único aviso que sale es el del grupo de la zona con la cita completa.",
   "avisarNuevoProspecto": false,
   "recordatorio": { "activo": true, "hora": "12:00", "avisarSinRespuestaHoras": 5 },
-  "seguimiento": { "activo": true, "horas": [2, 24, 72], "desde": "10:00", "hasta": "19:00" },
+  "seguimiento": { "activo": true, "horas": [2, 24, 72], "desde": "10:00", "hasta": "19:00", "empujonMinutos": 10 },
   "_seguimiento": "A quien dejó de contestar a mitad del flujo, Sofía le escribe a las 2 h, a las 24 h y a los 3 días (72 h) de su último mensaje, solo entre desde y hasta (hora del cliente; si cae fuera, sale al abrir la ventana, a las 10:00). El de 2 h es fijo: «¿Sigues interesada en recibir tu regalo premium para tu cocina, gratis?» + el paso donde se quedó (en inglés si habla inglés). Los de 24 h y 72 h los escribe la IA. Se detiene si dice que no le interesa, si agenda o si tú intervienes.",
   "calendario": { "colorId": "7", "invitados": [] },
   "_calendario": "colorId 7 = azul Pavo real. Los invitados de cada cita salen de la zona (correo de Carlos).",

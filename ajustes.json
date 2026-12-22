@@ -161,7 +161,8 @@
       72
     ],
     "desde": "10:00",
-    "hasta": "19:00"
+    "hasta": "19:00",
+    "empujonMinutos": 10
   },
   "_seguimiento": "A quien no agendó y dejó de contestar, Sofía le escribe de nuevo a las 24 h y a los 3 días (72 h) de su último mensaje, solo entre desde y hasta (hora del cliente). Se detiene si dice que no le interesa, si agenda o si tú intervienes.",
   "calendario": {
